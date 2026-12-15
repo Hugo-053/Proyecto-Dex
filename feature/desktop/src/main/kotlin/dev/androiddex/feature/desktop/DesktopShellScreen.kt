@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -72,7 +73,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 private val ShellColors = darkColorScheme(
     primary = Color(0xFF7CC4FF),
@@ -137,7 +137,13 @@ fun DesktopShellScreen(drawerOpen: MutableStateFlow<Boolean>, displayId: Int) {
     LaunchedEffect(open) {
         if (open) {
             delay(80)
-            runCatching { searchFocus.requestFocus() }
+            // El buscador puede no estar asociado todavía al árbol de foco;
+            // en ese caso el cajón sigue siendo usable con clic.
+            try {
+                searchFocus.requestFocus()
+            } catch (_: IllegalStateException) {
+                // Sin foco asignado; el cajón sigue funcionando con clic.
+            }
             // El buscador recibe teclas inyectadas; no hace falta el teclado
             // en pantalla, que taparía el cajón en el display externo.
             keyboard?.hide()
@@ -316,6 +322,10 @@ private fun Wallpaper() {
 
 @Composable
 private fun TopBar(now: LocalDateTime, helperState: DexHelperState, displayId: Int) {
+    val locale = LocalConfiguration.current.locales[0]
+    val dateFormat = remember(locale) {
+        DateTimeFormatter.ofPattern("EEEE, d MMMM", locale)
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -353,8 +363,8 @@ private fun TopBar(now: LocalDateTime, helperState: DexHelperState, displayId: I
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
-                text = now.format(DATE_FORMAT)
-                    .replaceFirstChar { it.titlecase(Locale.getDefault()) },
+                text = now.format(dateFormat)
+                    .replaceFirstChar { it.titlecase(locale) },
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -660,6 +670,7 @@ private fun AppIcon(
     val shape = RoundedCornerShape(size * 0.24f)
     val image = remember(app.icon) { app.icon?.asImageBitmap() }
     val alpha = if (dimmed) 0.45f else 1f
+    val locale = LocalConfiguration.current.locales[0]
     if (image != null) {
         Image(
             bitmap = image,
@@ -681,7 +692,7 @@ private fun AppIcon(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = app.label.take(1).uppercase(Locale.getDefault()),
+                text = app.label.take(1).uppercase(locale),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -699,4 +710,3 @@ private fun defaultPins(apps: List<AppInfo>): List<AppInfo> {
 }
 
 private val TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
-private val DATE_FORMAT = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())

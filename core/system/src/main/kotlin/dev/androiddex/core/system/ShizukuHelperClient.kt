@@ -115,9 +115,16 @@ class ShizukuHelperClient(context: Context) {
         _state.value = DexHelperState.Disconnected
     }
 
-    /** El proceso remoto sigue vivo. */
+    /**
+     * El proceso remoto sigue vivo.
+     *
+     * Se usa [IRemoteProcess.alive] en lugar de [Process.isAlive]: el método
+     * de Java llama a `exitValue()`, que a través de Binder no lanza
+     * `IllegalThreadStateException` como espera y devolvía `false` con el
+     * helper vivo. Eso hacía que el watchdog lo relanzara cada 5 s.
+     */
     val isAlive: Boolean
-        get() = runCatching { process?.isAlive == true }.getOrDefault(false)
+        get() = runCatching { (process as? RemoteProcess)?.alive() == true }.getOrDefault(false)
 
     @Synchronized
     fun createDisplay(width: Int = 1920, height: Int = 1080, dpi: Int = 240): Int? {
@@ -166,6 +173,7 @@ class ShizukuHelperClient(context: Context) {
         width: Int = 1920,
         height: Int = 1080,
         densityDpi: Int = 240,
+        pin: String? = null,
     ): Boolean {
         val line = buildString {
             // Argumentos con nombre: el PIN es opcional y el orden posicional
@@ -174,6 +182,7 @@ class ShizukuHelperClient(context: Context) {
             append(" width=").append(width)
             append(" height=").append(height)
             append(" dpi=").append(densityDpi)
+            if (!pin.isNullOrBlank()) append(" pin=").append(pin)
             if (shellComponent != null) {
                 append(" shell_pkg=").append(shellComponent.packageName)
                 append(" shell_cls=").append(shellComponent.className)
@@ -388,6 +397,8 @@ class ShizukuHelperClient(context: Context) {
         override fun getErrorStream(): InputStream = stderr
         override fun waitFor(): Int = remote.waitFor()
         override fun exitValue(): Int = remote.exitValue()
+
+        fun alive(): Boolean = runCatching { remote.alive() }.getOrDefault(false)
         override fun destroy() {
             runCatching { remote.destroy() }
         }

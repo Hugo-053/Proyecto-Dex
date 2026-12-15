@@ -172,6 +172,7 @@ object DexSessionManager {
             ?: return false.also { _lastError.value = "Falta el paquete del shell guardado" }
         val className = preferences.getString(KEY_SHELL_CLASS, null)
             ?: return false.also { _lastError.value = "Falta la clase del shell guardada" }
+        val persistedPin = preferences.getString(KEY_PIN, null)
         shellComponent = ComponentName(packageName, className)
         displaySettings = DexSettings.load(appContext ?: return false)
         val helper = requireClient()
@@ -187,6 +188,7 @@ object DexSessionManager {
                 width = displaySettings.width,
                 height = displaySettings.height,
                 densityDpi = displaySettings.densityDpi,
+                pin = persistedPin,
             )
         ) {
             wanted = false
@@ -199,6 +201,9 @@ object DexSessionManager {
             _lastError.value = "El servidor restaurado no devolvió la sesión"
             return false
         }
+        // El helper conserva el PIN cuando se le pasa el persistido, pero si
+        // una versión antigua generó otro, las prefs deben reflejar el real.
+        persist(restored)
         _remoteDesktop.value = restored
         _lastError.value = null
         true
@@ -329,6 +334,7 @@ object DexSessionManager {
                             width = settings.width,
                             height = settings.height,
                             densityDpi = settings.densityDpi,
+                            pin = previous.pin,
                         )
                     ) {
                         Log.w(TAG, "No se pudo reiniciar el servidor tras reconectar")

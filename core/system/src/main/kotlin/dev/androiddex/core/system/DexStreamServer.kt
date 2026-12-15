@@ -379,6 +379,7 @@ class DexStreamServer(
             "--display", displayId.toString(),
             "-f", "0x10000000", // FLAG_ACTIVITY_NEW_TASK
             "-n", component.flattenToShortString(),
+            "--ei", DexDesktopContract.EXTRA_DISPLAY_ID, displayId.toString(),
         )
         if (openDrawer) {
             command += listOf("--ez", DexDesktopContract.EXTRA_OPEN_DRAWER, "true")

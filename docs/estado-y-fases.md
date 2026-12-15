@@ -232,17 +232,51 @@ Activity con `am start`; una Activity no exportada no se puede lanzar desde
 adb/shell. No tiene intent-filter de launcher, así que no aparece en el cajón
 de apps del sistema.
 
-**Pendiente de validación (M1.3):**
+**Validado en emulador API 37 (2026-12-16):**
 
-- Instalar el APK y comprobar el shell, los iconos, el cajón y las fijadas.
+- Shell Compose visible en un display virtual nuevo (id 53 en la última
+  sesión): fondo, reloj, cinco apps fijadas y barra de tareas.
+- **Settings** abierto desde el escritorio y mostrado en el display virtual,
+  no en el móvil; el cajón lista 22 apps y **Inicio**/**Apps** responden.
+- El PIN persistido se conserva al reiniciar app y helper, y el receptor
+  reconecta con la misma URL.
+- La barra de tareas etiqueta las tareas por paquete; ya no muestra el uid
+  (`10236`) de la afinidad.
+
+**Correcciones de esta sesión de validación:**
+
+- `TaskDumpParser` escapaba mal el `}` final ante ICU: en Android lanzaba
+  `PatternSyntaxException` y el shell moría a los 0,7 s. Los tests JVM no lo
+  detectaban porque OpenJDK tolera el patrón.
+- El watchdog usaba `Process.isAlive`, que a través de Binder devolvía `false`
+  con el helper vivo y lo relanzaba cada 5 s. Ahora usa
+  `IRemoteProcess.alive()`.
+- `DesktopShellActivity` resolvía el display en `onCreate` con
+  `Activity.display`, todavía nulo; caía en el display 0 y las apps se abrían
+  en el móvil. `WindowManager.defaultDisplay` tampoco es fiable en un proceso
+  con actividad en display secundario: puede devolver 0. El helper pasa ahora
+  el id como extra (`am start --ei`) y la Activity lo prefiere; el resto es
+  solo fallback.
+- La restauración no persistía el PIN nuevo ni se lo pasaba al helper. Ahora
+  lo conserva entre reinicios y actualiza las prefs con la sesión real.
+- El parser de tareas interpretaba `A=10236:pkg` como paquete `10236`. Ahora
+  prioriza `realActivity`/`mActivityComponent` y elimina el uid de la afinidad.
+- El mismo `Task` aparece varias veces en `dumpsys activity` (resumen y lista
+  Z-order) y las copias no repiten `displayId`; la segunda heredaba el
+  `mDisplayId=0` de la sección siguiente y colaba el shell como tarea del
+  móvil. El parser acota cada bloque con la cabecera `Display #N` y la usa
+  como fuente del display.
+
+**Pendiente en dispositivo físico (M1.3):**
+
+- Repetir la validación visual y de lanzamiento de apps en el Poco X8 Pro con
+  HyperOS 4.
 - Verificar que **Inicio** devuelve el shell al frente y que **Apps** abre el
-  cajón.
+  cajón en HyperOS.
 - Cambiar de pestaña, poner la app en segundo plano y recrear la Activity sin
   perder el stream.
 - Repetir el soak de 30 minutos con el servicio en primer plano.
-- Probar el comportamiento tras matar el proceso: el watchdog cubre la caída
-  del helper y el servicio tiene una ruta de restauración; falta comprobarla
-  en HyperOS.
+- Probar el comportamiento tras matar el proceso en HyperOS.
 
 ### 4.4 Commits y trabajo local
 
@@ -270,10 +304,10 @@ de apps del sistema.
 
 ## 5. Fases pendientes
 
-### 5.1 M1 — Shell de escritorio (implementado; validación pendiente)
+### 5.1 M1 — Shell de escritorio (validado en emulador; validación física pendiente)
 
-**Estado: 🟡 M1.0–M1.2 implementados y compilando; M1.3 bloqueado por el
-dispositivo. Ver la sección 4.3 para el detalle de lo entregado.**
+**Estado: 🟡 M1.0–M1.2 implementados; shell, apps, cajón y restauración del PIN
+validados visualmente en emulador API 37. M1.3 sigue bloqueado por el Poco.**
 
 **Objetivo de usuario:** abrir la URL en el PC y ver un escritorio con fondo,
 barra de tareas, botón Inicio y todas las apps instaladas; lanzarlas desde ahí
@@ -325,7 +359,8 @@ pendiente de probar.**
 - [x] Manejo de errores visible (app no instalada, display no disponible).
 
 **Criterio de salida:** desde el navegador se puede abrir una app y volver al
-escritorio sin tocar el móvil. **Implementado; pendiente de validación visual.**
+escritorio sin tocar el móvil. **Implementado; validado visualmente en emulador
+API 37. Pendiente en el Poco.**
 
 #### M1.2 — Integración con el receptor
 
@@ -339,11 +374,17 @@ escritorio sin tocar el móvil. **Implementado; pendiente de validación visual.
 
 #### M1.3 — Validación y soak
 
-- [ ] Instalar el APK y validar M1 de punta a punta en el Poco.
+- [x] Instalar el APK y validar el shell, los iconos, el cajón y las fijadas en
+      emulador API 37.
+- [x] Verificar que **Inicio** devuelve el shell al frente y que **Apps** abre
+      el cajón en emulador.
+- [x] Verificar que una app lanzada desde el escritorio aparece en el display
+      virtual y no en el móvil.
+- [x] Reiniciar app y helper y comprobar que el PIN persistido se conserva.
+- [ ] Repetir M1 de punta a punta en el Poco X8 Pro con HyperOS 4.
 - [ ] Repetir el soak de 30 min con el servicio en primer plano y sin adb.
 - [ ] Medir fps, bitrate, RTT, reconexiones y consumo.
 - [ ] Probar con el móvil bloqueado y con la app en segundo plano.
-- [ ] Actualizar README, informe y este documento.
 
 **Riesgos de M1:**
 

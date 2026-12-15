@@ -207,6 +207,9 @@ class VirtualDisplaySession(
             "--display", displayId.toString(),
             "-f", "0x10000000", // FLAG_ACTIVITY_NEW_TASK
             "-n", component.flattenToShortString(),
+            // El shell no puede confiar en defaultDisplay: en un proceso con
+            // actividad en un display secundario puede seguir devolviendo 0.
+            "--ei", DexDesktopContract.EXTRA_DISPLAY_ID, displayId.toString(),
         )
         intent.action?.let { command += listOf("-a", it) }
         intent.categories?.forEach { command += listOf("-c", it) }

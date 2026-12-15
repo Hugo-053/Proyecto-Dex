@@ -5,9 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class DesktopShellActivity : ComponentActivity() {
 
     private val drawerOpen = MutableStateFlow(false)
+    private val displayId = MutableStateFlow(NO_DISPLAY)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,9 +36,10 @@ class DesktopShellActivity : ComponentActivity() {
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         drawerOpen.value = intent?.getBooleanExtra(EXTRA_OPEN_DRAWER, false) == true
-        val displayId = currentDisplayId()
+        displayId.value = resolveDisplayId(intent)
         setContent {
-            DesktopShellScreen(drawerOpen = drawerOpen, displayId = displayId)
+            val currentDisplay by displayId.collectAsState()
+            DesktopShellScreen(drawerOpen = drawerOpen, displayId = currentDisplay)
         }
     }
 
@@ -44,17 +47,34 @@ class DesktopShellActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         drawerOpen.value = intent.getBooleanExtra(EXTRA_OPEN_DRAWER, false)
+        displayId.value = resolveDisplayId(intent)
     }
 
-    @Suppress("DEPRECATION")
-    private fun currentDisplayId(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        display?.displayId ?: Display.DEFAULT_DISPLAY
-    } else {
-        windowManager.defaultDisplay.displayId
+    /**
+     * El display con el que se lanzó la Activity.
+     *
+     * `WindowManager.defaultDisplay` puede devolver 0 aunque la ventana viva
+     * en un display virtual; el lanzador conoce el id y lo pasa como extra.
+     * Si falta (arranque antiguo o restaurado por el sistema), se consulta el
+     * display de la ventana ya asociada y, en último término, el de defecto.
+     */
+    private fun resolveDisplayId(intent: Intent?): Int {
+        val fromIntent = intent?.getIntExtra(EXTRA_DISPLAY_ID, NO_DISPLAY) ?: NO_DISPLAY
+        return if (fromIntent >= 0) fromIntent else currentDisplayId()
+    }
+
+    private fun currentDisplayId(): Int {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display?.let { return it.displayId }
+        }
+        @Suppress("DEPRECATION")
+        return windowManager.defaultDisplay.displayId
     }
 
     companion object {
         private const val EXTRA_OPEN_DRAWER = DexDesktopContract.EXTRA_OPEN_DRAWER
+        private const val EXTRA_DISPLAY_ID = DexDesktopContract.EXTRA_DISPLAY_ID
+        private const val NO_DISPLAY = -1
 
         fun component(context: Context): ComponentName =
             ComponentName(context.packageName, DesktopShellActivity::class.java.name)

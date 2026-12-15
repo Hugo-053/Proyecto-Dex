@@ -14,6 +14,15 @@ object DexDesktopContract {
     /** Extra booleano que abre el cajón de apps del shell de escritorio. */
     const val EXTRA_OPEN_DRAWER = "open_drawer"
 
+    /**
+     * Display en el que se lanzó el shell.
+     *
+     * `WindowManager.defaultDisplay` puede devolver el display 0 aunque la
+     * Activity viva en un display virtual; el lanzador sí conoce el id y lo
+     * pasa explícitamente.
+     */
+    const val EXTRA_DISPLAY_ID = "dev.androiddex.extra.DISPLAY_ID"
+
     /** Clase del servicio en primer plano que mantiene viva la sesión. */
     const val SESSION_SERVICE_CLASS = "dev.androiddex.app.DexSessionService"
 
