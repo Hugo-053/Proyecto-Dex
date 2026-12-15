@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Android-Dex</title>
+<style>
+  :root {
+    --bg: #05070a;
+    --panel: rgba(12, 16, 22, .78);
+    --border: rgba(255, 255, 255, .10);
+    --text: #e8edf4;
+    --muted: #9aa7b8;
+    --accent: #6cc7ff;
+    --danger: #ff7373;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: radial-gradient(circle at 50% 0%, #0d1520 0%, var(--bg) 55%);
+    color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #screen {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    padding: 12px;
+  }
+  #canvas {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    background: #000;
+    border-radius: 10px;
+    box-shadow: 0 20px 80px rgba(0, 0, 0, .65), 0 0 0 1px rgba(255,255,255,.06);
+    cursor: crosshair;
+    touch-action: none;
+    outline: none;
+  }
+  #hud {
+    position: fixed; top: 18px; left: 18px;
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 13px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    backdrop-filter: blur(12px);
+    font-size: 12px;
+    color: var(--muted);
+    pointer-events: none;
+    transition: opacity .25s ease;
+  }
+  #hud.hidden { opacity: 0; }
+  #dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #ffb454; flex: 0 0 auto;
+  }
+  #dot.online { background: #57e39a; box-shadow: 0 0 10px rgba(87,227,154,.8); }
+  #dot.offline { background: var(--danger); }
+  #status { color: var(--text); }
+  #sep { opacity: .4; }
+  #stats { font-variant-numeric: tabular-nums; }
+  #toolbar {
+    position: fixed; top: 18px; right: 18px;
+    display: flex; gap: 8px;
+    z-index: 10;
+  }
+  .btn {
+    appearance: none; border: 1px solid var(--border);
+    background: var(--panel); color: var(--text);
+    padding: 9px 13px; border-radius: 10px;
+    font-size: 12px; cursor: pointer;
+    backdrop-filter: blur(12px);
+  }
+  .btn:hover { border-color: rgba(108,199,255,.5); color: var(--accent); }
+  #hint {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    font-size: 11px; color: var(--muted);
+    background: var(--panel); border: 1px solid var(--border);
+    padding: 7px 12px; border-radius: 999px;
+    pointer-events: none;
+    opacity: .85;
+  }
+  #error {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    padding: 40px; text-align: center;
+    background: rgba(5, 7, 10, .92);
+    font-size: 15px; line-height: 1.5;
+  }
+  #error[hidden] { display: none; }
+  #error strong { display: block; color: var(--danger); margin-bottom: 8px; font-size: 18px; }
+  #error code { color: var(--accent); }
+  @media (max-width: 700px) {
+    #hint { display: none; }
+    #hud { font-size: 11px; padding: 7px 10px; }
+  }
+</style>
+</head>
+<body>
+<div id="screen">
+  <canvas id="canvas" tabindex="0" width="1920" height="1080"></canvas>
+</div>
+
+<div id="hud">
+  <span id="dot"></span>
+  <span id="status">Conectando…</span>
+  <span id="sep">·</span>
+  <span id="stats">—</span>
+</div>
+
+<div id="toolbar">
+  <button class="btn" id="homeButton" title="Volver al escritorio (Alt+Inicio)">Inicio</button>
+  <button class="btn" id="appsButton" title="Abrir el cajón de apps (Alt+A)">Apps</button>
+  <button class="btn" id="pinButton" title="Cambiar el PIN de la sesión">PIN</button>
+  <button class="btn" id="fullscreen" title="Pantalla completa (F11)">Pantalla completa</button>
+</div>
+
+<div id="hint">Clic para controlar · Rueda para desplazar · Alt+Inicio: escritorio · Alt+A: apps · Esc sale de pantalla completa</div>
+
+<div id="error" hidden></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+  const dot = document.getElementById('dot');
+  const statusEl = document.getElementById('status');
+  const statsEl = document.getElementById('stats');
+  const errorEl = document.getElementById('error');
+  const hud = document.getElementById('hud');
+  const hint = document.getElementById('hint');
+
+  let ws = null;
+  let decoder = null;
+  let waitingForKey = true;
+  let keyFrameRequested = false;
+  let configured = false;
+  let lastFrameTime = 0;
+  let frames = 0;
+  let bytes = 0;
+  let connected = false;
+  let pointerDown = false;
+  let lastPointer = { x: .5, y: .5 };
+  let moveScheduled = false;
+  let pendingText = '';
+  let textTimer = null;
+  let reconnectTimer = null;
+  let hudTimer = null;
+  let accessPin = readPin();
+
+  const CONTROL_KEYS = new Set([
+    'Enter', 'Backspace', 'Tab', 'Escape', 'Delete', 'Insert',
+    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    'Home', 'End', 'PageUp', 'PageDown',
+    'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12',
+  ]);
+
+  function setStatus(text, state) {
+    statusEl.textContent = text;
+    dot.className = state || '';
+  }
+
+  function showError(title, detail) {
+    errorEl.hidden = false;
+    errorEl.innerHTML = '<div><strong>' + escapeHtml(title) + '</strong>' + escapeHtml(detail || '') + '</div>';
+    setStatus('Error', 'offline');
+  }
+
+  function escapeHtml(text) {
+    return String(text).replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  function base64ToBytes(value) {
+    const binary = atob(value);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+
+  function send(payload) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+    }
+  }
+
+  function flushText() {
+    if (textTimer) { clearTimeout(textTimer); textTimer = null; }
+    if (!pendingText) return;
+    send({ type: 'text', text: pendingText });
+    pendingText = '';
+  }
+
+  function queueText(text) {
+    pendingText += text;
+    if (!textTimer) {
+      textTimer = setTimeout(() => {
+        textTimer = null;
+        if (pendingText) {
+          send({ type: 'text', text: pendingText });
+          pendingText = '';
+        }
+      }, 45);
+    }
+  }
+
+  function handleConfig(message) {
+    configured = false;
+    waitingForKey = true;
+    keyFrameRequested = false;
+    if (decoder) {
+      try { decoder.close(); } catch (_) {}
+      decoder = null;
+    }
+    if (!('VideoDecoder' in window)) {
+      showError('Este navegador no soporta WebCodecs',
+        'Usa Chrome o Edge actualizado. Firefox y Safari aún no decodifican H.264 por WebCodecs.');
+      return;
+    }
+    try {
+      decoder = new VideoDecoder({
+        output(frame) {
+          drawFrame(frame);
+          frame.close();
+        },
+        error(err) {
+          console.error('decode error', err);
+          setStatus('Error de decodificación', 'offline');
+        }
+      });
+      const config = {
+        codec: message.codec,
+        description: base64ToBytes(message.description),
+        codedWidth: message.width,
+        codedHeight: message.height,
+        optimizeForLatency: true,
+      };
+      decoder.configure(config);
+      configured = true;
+      canvas.width = message.width;
+      canvas.height = message.height;
+      setStatus('Conectado · ' + message.width + '×' + message.height, 'online');
+    } catch (err) {
+      console.error(err);
+      showError('No se pudo configurar el vídeo', String(err));
+    }
+  }
+
+  function drawFrame(frame) {
+    const width = frame.displayWidth || canvas.width;
+    const height = frame.displayHeight || canvas.height;
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    ctx.drawImage(frame, 0, 0, width, height);
+    frames++;
+    lastFrameTime = performance.now();
+  }
+
+  function handleBinary(buffer) {
+    if (!configured || !decoder || decoder.state !== 'configured') return;
+    if (buffer.byteLength < 11) return;
+    const view = new DataView(buffer);
+    if (view.getUint8(0) !== 1) return;
+
+    const flags = view.getUint8(1);
+    const key = (flags & 1) !== 0;
+    if (waitingForKey && !key) return;
+    if (key) {
+      waitingForKey = false;
+      keyFrameRequested = false;
+    }
+
+    const ts = Number(view.getBigInt64(2, false));
+    const payload = new Uint8Array(buffer, 10);
+
+    if (decoder.decodeQueueSize > 12 && !key) {
+      // Si el decodificador va por detrás, descartar deltas rompería la
+      // cadena de referencias. Pedimos un keyframe y esperamos a él.
+      if (!keyFrameRequested) {
+        keyFrameRequested = true;
+        waitingForKey = true;
+        try { ws.send(JSON.stringify({ type: 'keyframe' })); } catch (_) {}
+      }
+      return;
+    }
+
+    try {
+      decoder.decode(new EncodedVideoChunk({
+        type: key ? 'key' : 'delta',
+        timestamp: ts,
+        data: payload,
+      }));
+    } catch (err) {
+      waitingForKey = true;
+      console.warn('decode skipped', err);
+    }
+    bytes += payload.byteLength;
+  }
+
+  function handleText(raw) {
+    let message;
+    try { message = JSON.parse(raw); } catch (_) { return; }
+    switch (message.type) {
+      case 'config':
+        handleConfig(message);
+        break;
+      case 'status':
+        if (!configured) setStatus(message.message || 'Preparando…', '');
+        break;
+      case 'error':
+        showError('El móvil informó de un error', message.message || '');
+        break;
+      case 'pong':
+        break;
+    }
+  }
+
+  function readPin() {
+    const hashPin = location.hash.replace(/^#/, '').trim();
+    if (hashPin) {
+      history.replaceState(null, '', location.pathname + location.search);
+      sessionStorage.setItem('androidDexPin', hashPin);
+      return hashPin;
+    }
+    const saved = (sessionStorage.getItem('androidDexPin') || '').trim();
+    if (saved) return saved;
+    const entered = (window.prompt('PIN de Android-Dex (lo muestra la app en el móvil)') || '').trim();
+    if (entered) sessionStorage.setItem('androidDexPin', entered);
+    return entered;
+  }
+
+  function connect() {
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(
+      scheme + '://' + location.host + '/ws?pin=' + encodeURIComponent(accessPin),
+    );
+    ws.binaryType = 'arraybuffer';
+    setStatus('Conectando…', '');
+
+    ws.onopen = () => {
+      connected = true;
+      waitingForKey = true;
+      keyFrameRequested = false;
+      configured = false;
+      setStatus('Enlazado, esperando vídeo…', '');
+      canvas.focus();
+    };
+    ws.onclose = () => {
+      connected = false;
+      configured = false;
+      setStatus('Desconectado · pulsa PIN si cambió', 'offline');
+      reconnectTimer = setTimeout(connect, 1500);
+    };
+    ws.onerror = () => {
+      setStatus('Error de conexión', 'offline');
+    };
+    ws.onmessage = event => {
+      if (typeof event.data === 'string') {
+        handleText(event.data);
+      } else {
+        handleBinary(event.data);
+      }
+    };
+  }
+
+  function normalized(event) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)),
+      y: Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)),
+    };
+  }
+
+  canvas.addEventListener('pointerdown', event => {
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
+    event.preventDefault();
+    canvas.focus();
+    flushText();
+    canvas.setPointerCapture(event.pointerId);
+    pointerDown = true;
+    const point = normalized(event);
+    lastPointer = point;
+    send({ type: 'pointer', action: 'down', x: point.x, y: point.y });
+  });
+
+  canvas.addEventListener('pointermove', event => {
+    if (!pointerDown) return;
+    const point = normalized(event);
+    lastPointer = point;
+    if (moveScheduled) return;
+    moveScheduled = true;
+    requestAnimationFrame(() => {
+      moveScheduled = false;
+      if (pointerDown) {
+        send({ type: 'pointer', action: 'move', x: lastPointer.x, y: lastPointer.y });
+      }
+    });
+  });
+
+  function endPointer(event) {
+    if (!pointerDown) return;
+    pointerDown = false;
+    const point = normalized(event);
+    send({ type: 'pointer', action: 'up', x: point.x, y: point.y });
+  }
+  window.addEventListener('pointerup', endPointer);
+  window.addEventListener('pointercancel', endPointer);
+
+  canvas.addEventListener('wheel', event => {
+    event.preventDefault();
+    const point = normalized(event);
+    const dy = event.deltaY > 0 ? -1 : 1;
+    send({ type: 'scroll', x: point.x, y: point.y, dy });
+  }, { passive: false });
+
+  canvas.addEventListener('contextmenu', event => {
+    event.preventDefault();
+    send({ type: 'key', key: 'Back' });
+  });
+
+  window.addEventListener('keydown', event => {
+    if (event.key === 'F11') return; // deja que el navegador gestione pantalla completa
+    if (event.altKey && event.key === 'Home') {
+      event.preventDefault();
+      sendShellCommand('home');
+      return;
+    }
+    if (event.altKey && (event.key === 'a' || event.key === 'A')) {
+      event.preventDefault();
+      sendShellCommand('apps');
+      return;
+    }
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.key === 'Escape' && document.fullscreenElement) return;
+    if (event.key.length === 1) {
+      event.preventDefault();
+      queueText(event.key);
+      return;
+    }
+    if (CONTROL_KEYS.has(event.key)) {
+      event.preventDefault();
+      flushText();
+      send({ type: 'key', key: event.key });
+    }
+  });
+
+  function sendShellCommand(type) {
+    flushText();
+    send({ type });
+    canvas.focus();
+  }
+
+  document.getElementById('homeButton').addEventListener('click', () => {
+    sendShellCommand('home');
+  });
+
+  document.getElementById('appsButton').addEventListener('click', () => {
+    sendShellCommand('apps');
+  });
+
+  window.addEventListener('keyup', () => {});
+
+  document.getElementById('pinButton').addEventListener('click', () => {
+    const value = (window.prompt('PIN de Android-Dex (lo muestra la app en el móvil)') || '').trim();
+    if (!value) return;
+    accessPin = value;
+    sessionStorage.setItem('androidDexPin', value);
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    if (ws) { ws.onclose = null; ws.close(); }
+    connect();
+  });
+
+  document.getElementById('fullscreen').addEventListener('click', async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch (_) {}
+    canvas.focus();
+  });
+
+  document.addEventListener('fullscreenchange', () => {
+    document.getElementById('fullscreen').textContent = document.fullscreenElement
+      ? 'Salir de pantalla completa' : 'Pantalla completa';
+  });
+
+  setInterval(() => {
+    if (frames > 0) {
+      const mbps = (bytes * 8 / 1_000_000);
+      statsEl.textContent = canvas.width + '×' + canvas.height + ' · ' + frames + ' fps · ' +
+        (mbps / Math.max(1, 1)).toFixed(1) + ' Mbps';
+    }
+    frames = 0;
+    bytes = 0;
+  }, 1000);
+
+  function bumpHud() {
+    hud.classList.remove('hidden');
+    if (hint) hint.style.opacity = '.85';
+    if (hudTimer) clearTimeout(hudTimer);
+    hudTimer = setTimeout(() => {
+      if (connected) hud.classList.add('hidden');
+      if (hint) hint.style.opacity = '0';
+    }, 2500);
+  }
+  window.addEventListener('pointermove', bumpHud);
+  window.addEventListener('pointerdown', bumpHud);
+  window.addEventListener('wheel', bumpHud, { passive: true });
+
+  if ('wakeLock' in navigator) {
+    navigator.wakeLock.request('screen').catch(() => {});
+  }
+
+  if (!('VideoDecoder' in window)) {
+    showError('Este navegador no soporta WebCodecs',
+      'Abre esta página en Chrome o Edge actualizado, en el mismo Wi-Fi que el móvil.');
+  }
+
+  bumpHud();
+  if (!accessPin) {
+    showError('Falta el PIN de la sesión',
+      'Abre la URL completa que muestra la app Android-Dex o pulsa el botón PIN.');
+  } else {
+    connect();
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+
+        <!--
+            El helper la arranca en el display elegido desde el uid shell. Por
+            eso debe ser exported: un componente no exportado no se puede
+            iniciar desde adb/shell. No tiene launcher propio.
+        -->
+        <activity
+            android:name=".DesktopShellActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:taskAffinity="dev.androiddex.desktop"
+            android:theme="@style/Theme.AndroidDex.Shell" />
+
+    </application>
+
+</manifest>
