@@ -1,0 +1,21 @@
+name: Solicitud de feature
+description: Propón una mejora acotada y verificable.
+title: "[Feature] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema que resuelve
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Propuesta
+    validations:
+      required: true
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: APIs, dispositivos u OEM afectados

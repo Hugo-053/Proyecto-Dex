@@ -1,10 +1,10 @@
 # Android-Dex
 
-**Modo escritorio universal para Android — README del proyecto (Fase 0 + M1)**
+**Modo escritorio universal para Android — README del proyecto**
 
 | Campo | Valor |
 | --- | --- |
-| Estado | Fase 0 validada; M1 implementado y compilando, pendiente de validación en dispositivo; soak de 30 min y freeform tras reinicio |
+| Estado | Fase 0 validada; M1 endurecido; M2/M3/M4/M5 con código completo; validación física y soak de 1 h pendientes |
 | Dispositivo de referencia | Poco X8 Pro (8/256), HyperOS 4 / Android 17 (API 37) |
 | Equipo de desarrollo | 2 portátiles (desarrollo + receptor), red 5 GHz / Ethernet |
 | Licencia | Apache-2.0 |
@@ -25,8 +25,13 @@
 - [x] Esqueleto Gradle multi-módulo.
 - [x] Pantalla de diagnóstico con displays, apps lanzables y estado de Shizuku.
 - [x] Spike de display virtual + streaming (Fase 0).
-- [x] M1: servicio de sesión persistente y shell de escritorio (pendiente de validación en dispositivo).
-- [ ] Soak de 30 minutos y freeform tras reinicio.
+- [x] M1: servicio de sesión persistente, restauración y shell de escritorio.
+- [x] M2: controlador de tareas shell con fallback a pantalla completa.
+- [x] M3: estadísticas, RTT, bitrate adaptativo, emparejamiento con QR y portapapeles remoto.
+- [x] M4: fallback MediaProjection con consentimiento nativo y FGS.
+- [x] M5: detección de displays físicos y lanzamiento en display externo.
+- [x] M6: CI, onboarding, matriz de compatibilidad y plantillas de comunidad.
+- [ ] Soak de 1 hora de M3, soak de 30 minutos de Fase 0 y freeform tras reinicio.
 - [ ] Primera release pública.
 
 ## Inicio rápido
@@ -68,8 +73,14 @@ pararlo, usa **Detener** en la app o en la notificación.
 
 El PIN se genera al arrancar el servidor y viaja en el fragmento (`#`) de la
 URL, que no se envía al servidor; el receptor lo mueve a `sessionStorage` y lo
-usa para autenticar el WebSocket. Si se pierde, el botón **PIN** de la página
-permite introducirlo de nuevo.
+usa para autenticar el WebSocket. Si el handshake falla dos veces, la página
+abre un diálogo de PIN en vez de reintentar en bucle.
+
+La app permite copiar la URL y generar un QR para emparejar sin teclear. Con la
+sesión abierta, `Ctrl+C` trae al PC lo copiado en el móvil y `Ctrl+V` envía lo
+copiado en el PC y lo pega en Android; los botones **Copiar del móvil** y
+**Pegar en el móvil** hacen lo mismo si el navegador bloquea el acceso directo
+al portapapeles.
 
 El receptor necesita WebCodecs (Chrome/Edge actuales). La conexión es
 LAN-only, sin telemetría ni nube.
@@ -123,8 +134,9 @@ No es un emulador de Linux ni ejecuta aplicaciones de escritorio: es un entorno 
 5. El móvil inyecta esos eventos con Shizuku.
 
 En Fase 0 el transporte es un servidor HTTPS/WSS propio en el móvil y el
-receptor usa WebCodecs; WebRTC queda para M3 si hace falta control de
-congestión o audio.
+receptor usa WebCodecs. WebRTC queda aparcado: no hay datos de congestión, NAT
+ni un requisito de audio que justifiquen la reescritura (decisión registrada en
+`docs/estado-y-fases.md`).
 
 M1 añade el shell que faltaba: un escritorio Compose con fondo, reloj, barra de
 tareas, apps fijadas y cajón con buscador. El helper lo lanza en el display
@@ -203,7 +215,9 @@ Recomendación: helper para display virtual e input; binder directo para consult
 - Canal de texto JSON para entrada; frames binarios con cabecera mínima.
 - Caché del último GOP para que el receptor vea el estado actual al conectar.
 - Resolución inicial 1080p; 54–56 fps en ráfagas, 1–8 fps con pantalla estática.
-- Bitrate adaptativo y WebRTC como evolución para M3.
+- Bitrate adaptativo, estadísticas de sesión (uptime, bitrate medido, fps,
+  reconexiones y RTT) y portapapeles remoto. WebRTC queda fuera del alcance
+  actual hasta que las métricas lo justifiquen.
 
 ### 4.3 Entrada
 
@@ -344,11 +358,11 @@ El proyecto no se cancela si falla 2, 3, 4 o 5: cambia el alcance del MVP. El ú
 | Hito | Contenido | Criterio de salida |
 | --- | --- | --- |
 | **M1 — Shell** | Escritorio Compose, wallpaper, dock, app drawer, búsqueda, ajustes, lanzamiento en display | **Implementado (M1.0–M1.2); pendiente validar en dispositivo** |
-| **M2 — Ventanas** | Freeform real, taskbar con tareas, foco/cerrar/redimensionar, tamaños por app, onboarding Shizuku, modo degradado | Multiventana estable y recuperable |
-| **M3 — Streaming** | WebRTC, receptor web, pairing, reconexión, calidad adaptativa, estadísticas | Sesión de 1 hora estable en LAN |
-| **M4 — Espejo** | MediaProjection, entrada remota, fallback universal | Funciona en un móvil sin Shizuku para visualizar |
-| **M5 — Cableado** | Detección de display físico, overlay taskbar, pruebas con emulador/testers | Un dispositivo externo validado por la comunidad |
-| **M6 — Release** | F-Droid, releases firmadas, documentación, matriz de dispositivos, plantillas de issues | Primera versión pública instalable |
+| **M2 — Ventanas** | Controlador shell, cierre/listado de tareas, resize best-effort y fallback a pantalla completa | Freeform estable o fallback documentado |
+| **M3 — Streaming** | WebSocket/WebCodecs validado, pairing PIN + QR, reconexión, RTT, estadísticas, portapapeles y calidad adaptativa | Sesión de 1 hora estable en LAN |
+| **M4 — Espejo** | MediaProjection, consentimiento nativo, FGS y receptor compartido | Funciona en un móvil sin Shizuku para visualizar |
+| **M5 — Cableado** | Detección de display físico y lanzamiento del shell en pantalla externa | Un dispositivo externo validado por la comunidad |
+| **M6 — Release** | CI, onboarding, matriz, plantillas y revisión de licencias | Marca, firma y primera versión pública instalable |
 
 ---
 
@@ -386,9 +400,11 @@ El proyecto no se cancela si falla 2, 3, 4 o 5: cambia el alcance del MVP. El ú
 2. Instalar el APK de M1 y validar el circuito completo desde el navegador:
    escritorio visible, apps fijadas, cajón con buscador, Inicio/Apps y atajos.
 3. Repetir el soak de 30 minutos con el servicio en primer plano y sin adb.
-4. Reiniciar el móvil con los flags de freeform ya escritos y validar ventanas.
-5. Medir latencia con el móvil desbloqueado y completar la matriz de apps.
-6. Con esos datos, decidir el alcance de M2: freeform real o fallback de apps a
+4. Ejecutar el soak de 1 hora de M3 con `tools/soak-stream.ps1` y
+   `-ClipboardSmoke`; validar también el portapapeles a mano en Chrome y Edge.
+5. Reiniciar el móvil con los flags de freeform ya escritos y validar ventanas.
+6. Medir latencia con el móvil desbloqueado y completar la matriz de apps.
+7. Con esos datos, decidir el alcance de M2: freeform real o fallback de apps a
    pantalla completa con selector de tareas.
 
 ---

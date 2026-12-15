@@ -27,6 +27,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":core:window"))
     api(libs.shizuku.api)
     implementation(libs.hiddenapibypass)
     implementation(libs.androidx.core.ktx)

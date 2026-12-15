@@ -76,11 +76,11 @@ class DexInputInjector(private val tag: String = "AndroidDexInput") {
         return ok
     }
 
-    fun key(displayId: Int, keyCode: Int): Boolean {
+    fun key(displayId: Int, keyCode: Int, metaState: Int = 0): Boolean {
         if (injector == null) return false
         val now = SystemClock.uptimeMillis()
-        val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)
-        val up = KeyEvent(now, now + 20, KeyEvent.ACTION_UP, keyCode, 0)
+        val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, metaState)
+        val up = KeyEvent(now, now + 20, KeyEvent.ACTION_UP, keyCode, 0, metaState)
         keySetDisplay?.invoke(down, displayId)
         keySetDisplay?.invoke(up, displayId)
         down.source = InputDevice.SOURCE_KEYBOARD

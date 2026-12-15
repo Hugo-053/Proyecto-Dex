@@ -196,6 +196,13 @@ class ShizukuHelperClient(context: Context) {
     }
 
     @Synchronized
+    fun streamStats(): StreamStats? {
+        val response = command("STREAM_STATS") ?: return null
+        val payload = parseOk(response) ?: return null
+        return StreamStatsParser.parse(payload)
+    }
+
+    @Synchronized
     fun launchOnStream(packageName: String): Boolean {
         val response = command("STREAM_LAUNCH $packageName") ?: return false
         return parseOk(response) != null
@@ -232,6 +239,30 @@ class ShizukuHelperClient(context: Context) {
         }
         val response = command(line) ?: return false
         return parseOk(response) != null
+    }
+
+    /** Devuelve el volcado bruto de tareas para que la capa de ventanas lo parse. */
+    @Synchronized
+    fun taskDump(): String? {
+        val response = command("TASKS") ?: return null
+        val payload = parseOk(response) ?: return null
+        return runCatching {
+            String(Base64.decode(payload, Base64.NO_WRAP), Charsets.UTF_8)
+        }.getOrNull()
+    }
+
+    @Synchronized
+    fun closeTask(taskId: Int): Boolean {
+        require(taskId > 0) { "taskId inválido" }
+        return parseOk(command("TASK_CLOSE $taskId") ?: return false) != null
+    }
+
+    @Synchronized
+    fun resizeTask(taskId: Int, left: Int, top: Int, right: Int, bottom: Int): Boolean {
+        require(taskId > 0) { "taskId inválido" }
+        require(right > left && bottom > top) { "bounds inválidos" }
+        val bounds = "$left,$top,$right,$bottom"
+        return parseOk(command("TASK_RESIZE $taskId $bounds") ?: return false) != null
     }
 
     @Synchronized

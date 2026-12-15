@@ -1,20 +1,27 @@
 package dev.androiddex.feature.desktop
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,26 +33,41 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.androiddex.core.display.DisplayInfo
 import dev.androiddex.core.display.DisplayRepository
 import dev.androiddex.core.system.DexDesktopContract
+import dev.androiddex.core.system.DexDisplaySettings
 import dev.androiddex.core.system.DexHelperState
+import dev.androiddex.core.system.DexNetwork
 import dev.androiddex.core.system.DexSessionManager
+import dev.androiddex.core.system.DexSettings
 import dev.androiddex.core.system.ShizukuBridge
 import dev.androiddex.core.system.ShizukuStatus
+import dev.androiddex.core.system.StreamStats
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
+import java.util.Locale
 
 private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+private const val STATS_POLL_MS = 2_000L
 
 @Composable
-fun DesktopScreen(modifier: Modifier = Modifier) {
+fun DesktopScreen(
+    modifier: Modifier = Modifier,
+    mirrorActive: Boolean = false,
+    mirrorMessage: String? = null,
+    onStartMirror: () -> Unit = {},
+    onStopMirror: () -> Unit = {},
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val displayManager = remember(context) {
@@ -60,6 +82,12 @@ fun DesktopScreen(modifier: Modifier = Modifier) {
     var actionLog by remember { mutableStateOf("") }
     val helperState by DexSessionManager.helperState.collectAsState()
     val managerError by DexSessionManager.lastError.collectAsState()
+    val remoteSession by DexSessionManager.remoteDesktop.collectAsState()
+    var remoteSettings by remember(context) { mutableStateOf(DexSettings.load(context)) }
+    var portInput by remember(remoteSettings.port) { mutableStateOf(remoteSettings.port.toString()) }
+    var remoteBusy by remember { mutableStateOf(false) }
+    var remoteMessage by remember { mutableStateOf<String?>(null) }
+    val localAddresses = remember { DexNetwork.localIpv4Addresses() }
 
     val permissionListener = remember {
         Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
@@ -98,7 +126,11 @@ fun DesktopScreen(modifier: Modifier = Modifier) {
 
     LaunchedEffect(shizukuStatus) {
         if (shizukuStatus == ShizukuStatus.READY) {
-            withContext(Dispatchers.IO) { DexSessionManager.connect() }
+            val restored = withContext(Dispatchers.IO) {
+                DexSessionManager.connect()
+                DexSessionManager.restorePersistedSession()
+            }
+            if (restored) DexDesktopContract.startSessionService(context)
         }
     }
 
@@ -126,6 +158,44 @@ fun DesktopScreen(modifier: Modifier = Modifier) {
         }
     }
 
+    fun startRemote() {
+        if (remoteBusy || remoteSession != null) return
+        val port = portInput.toIntOrNull()
+        if (port == null || port !in DexDisplaySettings.MIN_PORT..DexDisplaySettings.MAX_PORT) {
+            remoteMessage = "El puerto debe estar entre ${DexDisplaySettings.MIN_PORT} y ${DexDisplaySettings.MAX_PORT}."
+            return
+        }
+        scope.launch {
+            remoteBusy = true
+            remoteMessage = null
+            val settings = remoteSettings.copy(port = port)
+            DexSettings.save(context, settings)
+            DexDesktopContract.startSessionService(context)
+            val session = withContext(Dispatchers.IO) {
+                DexSessionManager.startRemoteDesktop(
+                    shellComponent = DesktopShellActivity.component(context),
+                    settings = settings,
+                )
+            }
+            if (session == null) {
+                DexDesktopContract.stopSessionService(context)
+                remoteMessage = DexSessionManager.lastError.value ?: "No se pudo iniciar el escritorio remoto."
+            }
+            remoteSettings = settings
+            remoteBusy = false
+        }
+    }
+
+    fun stopRemote() {
+        scope.launch {
+            remoteBusy = true
+            withContext(Dispatchers.IO) { DexSessionManager.stopRemoteDesktop() }
+            DexDesktopContract.stopSessionService(context)
+            remoteBusy = false
+            remoteMessage = "Sesión remota detenida."
+        }
+    }
+
     MaterialTheme {
         LazyColumn(
             modifier = modifier
@@ -140,6 +210,50 @@ fun DesktopScreen(modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            item {
+                RemoteDesktopCard(
+                    settings = remoteSettings,
+                    portInput = portInput,
+                    session = remoteSession,
+                    addresses = localAddresses,
+                    busy = remoteBusy,
+                    message = remoteMessage,
+                    canStart = shizukuStatus == ShizukuStatus.READY,
+                    onPresetSelected = { preset ->
+                        remoteSettings = remoteSettings.copy(
+                            width = preset.width,
+                            height = preset.height,
+                            densityDpi = preset.densityDpi,
+                        )
+                    },
+                    onPortChanged = { value -> portInput = value },
+                    onStart = ::startRemote,
+                    onStop = ::stopRemote,
+                )
+            }
+
+            item {
+                StatusCard(
+                    title = "Modo espejo",
+                    value = if (mirrorActive) "Activo" else "Fallback MediaProjection",
+                ) {
+                    Text(
+                        mirrorMessage ?: "Comparte temporalmente la pantalla del móvil cuando no puedas crear un display virtual. Android mostrará su propio diálogo de consentimiento.",
+                        modifier = Modifier.padding(top = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onStartMirror, enabled = !mirrorActive) {
+                            Text("Iniciar espejo")
+                        }
+                        if (mirrorActive) {
+                            TextButton(onClick = onStopMirror) { Text("Detener") }
+                        }
+                    }
+                }
             }
 
             item {
@@ -262,6 +376,192 @@ fun DesktopScreen(modifier: Modifier = Modifier) {
             if (loading) item { Text("Buscando displays…", style = MaterialTheme.typography.bodySmall) }
         }
     }
+}
+
+@Composable
+private fun RemoteDesktopCard(
+    settings: DexDisplaySettings,
+    portInput: String,
+    session: dev.androiddex.core.system.RemoteDesktopSession?,
+    addresses: List<String>,
+    busy: Boolean,
+    message: String?,
+    canStart: Boolean,
+    onPresetSelected: (DexDisplaySettings) -> Unit,
+    onPortChanged: (String) -> Unit,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val context = LocalContext.current
+    val clipboardManager: ClipboardManager? =
+        context.getSystemService(ClipboardManager::class.java)
+    StatusCard(
+        title = "Escritorio remoto",
+        value = when {
+            busy -> "Trabajando…"
+            session != null -> "Activo"
+            else -> "Detenido"
+        },
+    ) {
+        Text(
+            "Abre la URL en Chrome o Edge del mismo Wi‑Fi. El PIN solo protege esta sesión local.",
+            modifier = Modifier.padding(top = 8.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DexDisplaySettings.PRESETS.forEach { preset ->
+                TextButton(
+                    onClick = { onPresetSelected(preset) },
+                    enabled = session == null && !busy,
+                ) {
+                    Text(
+                        preset.resolutionLabel,
+                        color = if (preset.width == settings.width && preset.height == settings.height) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                }
+            }
+        }
+        OutlinedTextField(
+            value = portInput,
+            onValueChange = onPortChanged,
+            label = { Text("Puerto") },
+            singleLine = true,
+            enabled = session == null && !busy,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        session?.let { active ->
+            val host = addresses.firstOrNull()
+            val url = host?.let {
+                PairingLink.build(active.scheme, it, active.port, active.pin)
+            }
+            var showQr by rememberSaveable(active.pin) { mutableStateOf(false) }
+            var serverStats by remember(active.pin) { mutableStateOf<StreamStats?>(null) }
+
+            LaunchedEffect(active.pin) {
+                while (true) {
+                    serverStats = withContext(Dispatchers.IO) {
+                        DexSessionManager.streamStats()
+                    }
+                    delay(STATS_POLL_MS)
+                }
+            }
+
+            Text(
+                "Emparejamiento",
+                modifier = Modifier.padding(top = 8.dp),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            if (url != null) {
+                SelectionContainer {
+                    Text(
+                        url,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val copied = runCatching {
+                                clipboardManager?.setPrimaryClip(
+                                    ClipData.newPlainText("Android-Dex", url),
+                                )
+                            }.isSuccess
+                            Toast.makeText(
+                                context,
+                                if (copied) "URL copiada" else "No se pudo copiar la URL",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                        enabled = clipboardManager != null,
+                    ) { Text("Copiar URL") }
+                    TextButton(onClick = { showQr = !showQr }) {
+                        Text(if (showQr) "Ocultar QR" else "Mostrar QR")
+                    }
+                }
+                if (showQr) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        PairingQrCode(
+                            content = url,
+                            modifier = Modifier.size(220.dp),
+                        )
+                        Text(
+                            "Escanea el QR desde el PC o abre la URL. El certificado es autofirmado: acepta el aviso del navegador.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    "Sin dirección IPv4 local. Conecta el móvil y el PC a la misma Wi‑Fi.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Text(
+                "PIN: ${active.pin} · Display ${active.displayId} · ${active.scheme.uppercase()}",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            serverStats?.let { stats ->
+                val receiver = if (stats.connected) "conectado" else "esperando receptor"
+                val reconnects = (stats.connections - 1).coerceAtLeast(0)
+                Text(
+                    "Receptor: $receiver · sesión ${formatUptime(stats.uptimeSeconds)} · " +
+                        "${stats.fps} fps · ${formatBitrate(stats.measuredBitrate)}" +
+                        if (reconnects > 0) " · $reconnects reconexión(es)" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (stats.connected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+        }
+        if (message != null) {
+            Text(
+                message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onStart, enabled = canStart && session == null && !busy) {
+                Text(if (busy) "Iniciando…" else "Iniciar escritorio")
+            }
+            if (session != null) TextButton(onClick = onStop, enabled = !busy) { Text("Detener") }
+        }
+    }
+}
+
+private fun formatUptime(seconds: Long): String {
+    val safe = seconds.coerceAtLeast(0L)
+    val hours = safe / 3600
+    val minutes = (safe % 3600) / 60
+    val secs = safe % 60
+    return if (hours > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, secs)
+    } else {
+        String.format(Locale.US, "%d:%02d", minutes, secs)
+    }
+}
+
+private fun formatBitrate(bitsPerSecond: Int): String = when {
+    bitsPerSecond <= 0 -> "—"
+    bitsPerSecond >= 1_000_000 ->
+        String.format(Locale.US, "%.1f Mbps", bitsPerSecond / 1_000_000.0)
+
+    else -> String.format(Locale.US, "%d kbps", bitsPerSecond / 1_000)
 }
 
 @Composable

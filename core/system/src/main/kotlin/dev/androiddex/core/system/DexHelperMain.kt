@@ -199,6 +199,36 @@ object DexHelperMain {
                         }
                     }
 
+                    "TASKS" -> runCatching {
+                        val dump = execOutput("dumpsys activity activities")
+                        "OK " + Base64.encodeToString(dump.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                    }.getOrElse { "ERR ${it.message}" }
+
+                    "TASK_CLOSE" -> {
+                        val taskId = rest.toIntOrNull()
+                        if (taskId == null || taskId <= 0) {
+                            "ERR uso: TASK_CLOSE <taskId>"
+                        } else {
+                            exec("am task remove $taskId")
+                        }
+                    }
+
+                    "TASK_RESIZE" -> {
+                        val parts = rest.split(' ', limit = 2)
+                        if (parts.size < 2 || parts[0].toIntOrNull()?.let { it <= 0 } != false) {
+                            "ERR uso: TASK_RESIZE <taskId> <left>,<top>,<right>,<bottom>"
+                        } else {
+                            val taskId = parts[0].toInt()
+                            val bounds = parts[1]
+                            val values = bounds.split(',').mapNotNull { it.toIntOrNull() }
+                            if (values.size != 4 || values[2] <= values[0] || values[3] <= values[1]) {
+                                "ERR bounds inválidos"
+                            } else {
+                                exec("am task resize $taskId $bounds")
+                            }
+                        }
+                    }
+
                     "SET_GLOBAL" -> {
                         val parts = rest.split(' ', limit = 2)
                         if (parts.size < 2) {
@@ -289,6 +319,16 @@ object DexHelperMain {
                         } else {
                             "OK display=${server.displayId} port=${server.listenPort} " +
                                 "scheme=${server.scheme} pin=${server.accessPin}"
+                        }
+                    }
+
+                    "STREAM_STATS" -> {
+                        val server = streamServer
+                        when {
+                            server == null || !server.isRunning -> "ERR streaming no iniciado"
+                            else -> runCatching {
+                                "OK " + server.statsLine()
+                            }.getOrElse { "ERR ${it.message}" }
                         }
                     }
 
@@ -428,13 +468,19 @@ object DexHelperMain {
     }
 
     private fun exec(command: String): String = runCatching {
+        val text = execOutput(command)
+        "OK ${text.trim()}"
+    }.getOrElse { "ERR ${it.message}" }
+
+    private fun execOutput(command: String): String {
         val process = ProcessBuilder("/system/bin/sh", "-c", command)
             .redirectErrorStream(true)
             .start()
         val text = process.inputStream.bufferedReader().use { it.readText() }
         val exit = process.waitFor()
-        if (exit == 0) "OK ${text.trim()}" else "ERR exit=$exit ${text.trim()}"
-    }.getOrElse { "ERR ${it.message}" }
+        if (exit != 0) error("exit=$exit ${text.trim()}")
+        return text
+    }
 
     private fun shellQuote(value: String): String =
         "'" + value.replace("'", "'\\''") + "'"

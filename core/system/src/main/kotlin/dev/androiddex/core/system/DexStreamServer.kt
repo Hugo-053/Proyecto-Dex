@@ -9,6 +9,8 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.roundToInt
 
 /**
  * Servidor de escritorio remoto: sirve el receptor web, codifica el display
@@ -27,6 +29,7 @@ class DexStreamServer(
     pinOverride: String? = null,
     shellPackage: String? = null,
     shellClass: String? = null,
+    encoderOverride: H264StreamEncoder? = null,
 ) {
 
     private val shellComponent: ComponentName? =
@@ -39,7 +42,7 @@ class DexStreamServer(
     private val sslContext = if (enableTls) TlsCertificate.createContext() else null
     private val pin = pinOverride ?: (100_000..999_999).random().toString()
     private val server = DexWebServer(port, page, tag, sslContext, pin)
-    private val encoder = H264StreamEncoder(
+    private val encoder = encoderOverride ?: H264StreamEncoder(
         baseContext = baseContext,
         width = width,
         height = height,
@@ -48,6 +51,7 @@ class DexStreamServer(
         tag = tag,
     )
     private val injector = DexInputInjector(tag)
+    private val clipboard = SystemClipboard(baseContext, tag)
 
     val scheme: String get() = if (sslContext != null) "https" else "http"
     val displayId: Int get() = encoder.displayId
@@ -73,15 +77,32 @@ class DexStreamServer(
 
     private var pointerDown = false
     private var pointerDownTime = 0L
+    private val connections = AtomicLong(0)
+    private val framesSent = AtomicLong(0)
+    private val bytesSent = AtomicLong(0)
+
+    @Volatile private var statsStartedAt = SystemClock.elapsedRealtime()
+    private var lastStatsAt = 0L
+    private var lastStatsFrames = 0L
+    private var lastStatsBytes = 0L
+    private var lastMeasuredFps = 0
+    private var lastMeasuredBitrate = 0
 
     val isRunning: Boolean get() = server.isRunning
 
     @Synchronized
     fun start(): Boolean {
         if (server.isRunning) return true
+        statsStartedAt = SystemClock.elapsedRealtime()
+        lastStatsAt = 0L
+        lastStatsFrames = 0L
+        lastStatsBytes = 0L
+        lastMeasuredFps = 0
+        lastMeasuredBitrate = 0
         val ok = server.start(object : DexWebServer.Listener {
             override fun onOpen(client: DexWebServer.WebSocketClient) {
                 Log.i(tag, "Receptor conectado")
+                connections.incrementAndGet()
                 client.sendText(status("Preparando el display…"))
                 if (!encoderRunning.get()) startEncoder()
                 sendSnapshotTo(client)
@@ -153,7 +174,10 @@ class DexStreamServer(
                                 }
                             }
                         }
-                        if (server.hasClient()) server.sendBinary(message)
+                        if (server.hasClient() && server.sendBinary(message)) {
+                            framesSent.incrementAndGet()
+                            bytesSent.addAndGet(data.size.toLong())
+                        }
                     }
                 }
 
@@ -219,10 +243,18 @@ class DexStreamServer(
             Log.w(tag, "Mensaje JSON inválido: $text", t)
             return
         }
+        val type = json.optString("type")
+        // El portapapeles no depende del display virtual; el resto de acciones
+        // de entrada sí necesitan un display válido.
+        if (type == "clipboard") {
+            handleClipboard(json)
+            return
+        }
+
         val displayId = encoder.displayId
         if (displayId < 0) return
 
-        when (json.optString("type")) {
+        when (type) {
             "pointer" -> handlePointer(json, displayId)
             "scroll" -> {
                 val x = (json.optDouble("x", 0.5).toFloat() * width).coerceIn(0f, width.toFloat())
@@ -242,11 +274,91 @@ class DexStreamServer(
                 val value = json.optString("text")
                 if (value.isNotEmpty()) injector.text(displayId, value)
             }
-            "ping" -> server.sendText("""{"type":"pong"}""")
+            "ping" -> server.sendText(
+                JSONObject()
+                    .put("type", "pong")
+                    .put("sentAt", json.optLong("sentAt", 0L))
+                    .toString(),
+            )
+            "stats" -> server.sendText(statsJson())
+            "quality" -> adjustQuality(json.optInt("queue", 0))
             "keyframe" -> encoder.requestKeyFrame()
             "home" -> launchShell(openDrawer = false)
             "apps" -> launchShell(openDrawer = true)
         }
+    }
+
+    /**
+     * Puente de portapapeles entre el navegador y Android.
+     *
+     * Solo se atiende a mensajes del receptor ya autenticado por PIN. El texto
+     * nunca se escribe en el log. Cuando el navegador pega, además de dejar el
+     * texto en el portapapeles de Android se inyecta Ctrl+V en el display para
+     * que el campo enfocado lo reciba sin pasos extra.
+     */
+    private fun handleClipboard(json: JSONObject) {
+        when (json.optString("action")) {
+            "set" -> {
+                val text = json.optString("text")
+                if (text.isEmpty()) {
+                    sendClipboardError("El portapapeles está vacío")
+                    return
+                }
+                if (clipboard.setText(text).isSuccess) {
+                    val displayId = encoder.displayId
+                    val pasted = json.optBoolean("paste", false) && displayId >= 0 &&
+                        injector.key(displayId, KeyEvent.KEYCODE_V, KeyEvent.META_CTRL_ON)
+                    server.sendText(
+                        JSONObject()
+                            .put("type", "clipboard")
+                            .put("action", "stored")
+                            .put("pasted", pasted)
+                            .toString(),
+                    )
+                } else {
+                    sendClipboardError("Android rechazó la escritura en el portapapeles")
+                }
+            }
+
+            "get" -> {
+                val read = clipboard.readText()
+                if (read.isFailure) {
+                    sendClipboardError(
+                        "Android no permitió leer el portapapeles; copia el texto en el móvil primero",
+                    )
+                    return
+                }
+                val text = read.getOrNull()
+                if (text == null) {
+                    server.sendText(
+                        JSONObject()
+                            .put("type", "clipboard")
+                            .put("action", "empty")
+                            .toString(),
+                    )
+                } else {
+                    server.sendText(
+                        JSONObject()
+                            .put("type", "clipboard")
+                            .put("action", "data")
+                            .put("text", text)
+                            .toString(),
+                    )
+                }
+            }
+
+            else -> Log.d(tag, "Acción de portapapeles no soportada: ${json.optString("action")}")
+        }
+    }
+
+    private fun sendClipboardError(message: String) {
+        server.sendText(
+            JSONObject()
+                .put("type", "clipboard")
+                .put("action", "error")
+                .put("message", message)
+                .toString(),
+        )
     }
 
     /**
@@ -338,10 +450,93 @@ class DexStreamServer(
     private fun error(message: String): String =
         JSONObject().put("type", "error").put("message", message).toString()
 
+    private fun adjustQuality(queueSize: Int) {
+        val maximum = bitrate.coerceAtLeast(1_000_000)
+        val target = when {
+            queueSize >= 16 -> maximum / 4
+            queueSize >= 8 -> maximum / 2
+            else -> maximum
+        }
+        encoder.setBitrate(target)
+    }
+
+    /**
+     * Instantánea coherente para el receptor y para la app. [fps] y
+     * [StreamStats.measuredBitrate] se calculan sobre la ventana entre
+     * llamadas, no sobre toda la sesión; así reflejan el estado actual.
+     */
+    @Synchronized
+    fun statsSnapshot(): StreamStats {
+        val now = SystemClock.elapsedRealtime()
+        val frames = framesSent.get()
+        val bytes = bytesSent.get()
+        if (lastStatsAt == 0L) {
+            lastStatsAt = now
+            lastStatsFrames = frames
+            lastStatsBytes = bytes
+        } else {
+            val deltaMs = now - lastStatsAt
+            if (deltaMs >= MIN_STATS_WINDOW_MS) {
+                val seconds = deltaMs / 1000.0
+                lastMeasuredFps = ((frames - lastStatsFrames) / seconds)
+                    .coerceIn(0.0, Int.MAX_VALUE.toDouble())
+                    .roundToInt()
+                lastMeasuredBitrate = (((bytes - lastStatsBytes) * 8L) / seconds)
+                    .coerceIn(0.0, Int.MAX_VALUE.toDouble())
+                    .roundToInt()
+                lastStatsAt = now
+                lastStatsFrames = frames
+                lastStatsBytes = bytes
+            }
+        }
+        return StreamStats(
+            connected = server.hasClient(),
+            connections = connections.get(),
+            frames = frames,
+            bytes = bytes,
+            bitrate = encoder.activeBitrate,
+            measuredBitrate = lastMeasuredBitrate,
+            fps = lastMeasuredFps,
+            uptimeSeconds = ((now - statsStartedAt) / 1000L).coerceAtLeast(0L),
+        )
+    }
+
+    /** Línea compacta para el comando `STREAM_STATS` del helper. */
+    fun statsLine(): String {
+        val stats = statsSnapshot()
+        return buildString {
+            append("connected=").append(if (stats.connected) 1 else 0)
+            append(" uptime=").append(stats.uptimeSeconds)
+            append(" connections=").append(stats.connections)
+            append(" frames=").append(stats.frames)
+            append(" bytes=").append(stats.bytes)
+            append(" fps=").append(stats.fps)
+            append(" bitrate=").append(stats.bitrate)
+            append(" measured=").append(stats.measuredBitrate)
+        }
+    }
+
+    private fun statsJson(): String {
+        val stats = statsSnapshot()
+        return JSONObject()
+            .put("type", "stats")
+            .put("connected", stats.connected)
+            .put("connections", stats.connections)
+            .put("reconnects", (stats.connections - 1).coerceAtLeast(0))
+            .put("frames", stats.frames)
+            .put("bytes", stats.bytes)
+            .put("bitrate", stats.bitrate)
+            .put("measuredBitrate", stats.measuredBitrate)
+            .put("fps", stats.fps)
+            .put("uptimeSeconds", stats.uptimeSeconds)
+            .toString()
+    }
+
     companion object {
         const val DEFAULT_PORT = 8765
         private const val MAX_CACHED_FRAMES = 300
         private const val MAX_CACHED_BYTES = 16L * 1024 * 1024
+        private const val MIN_STATS_WINDOW_MS = 500L
 
         private val NAMED_KEYS = mapOf(
             "Enter" to KeyEvent.KEYCODE_ENTER,

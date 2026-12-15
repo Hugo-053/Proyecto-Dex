@@ -49,7 +49,20 @@ class DexSessionService : Service() {
             return START_NOT_STICKY
         }
 
-        return START_NOT_STICKY
+        // Android puede recrear un servicio sticky sin el Intent original
+        // después de recuperar el proceso. La sesión solo se reconstruye si
+        // el usuario la dejó marcada como activa en las preferencias.
+        if (intent == null) {
+            Thread({
+                val restored = DexSessionManager.restorePersistedSession()
+                if (!restored) Handler(Looper.getMainLooper()).post { stopSelf() }
+            }, "AndroidDex-ServiceRestore").apply {
+                isDaemon = true
+                start()
+            }
+        }
+
+        return START_STICKY
     }
 
     private fun startForegroundCompat(notification: Notification) {

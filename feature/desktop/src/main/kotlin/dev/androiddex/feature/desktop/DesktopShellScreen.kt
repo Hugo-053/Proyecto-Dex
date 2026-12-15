@@ -63,6 +63,8 @@ import dev.androiddex.core.apps.AppInfo
 import dev.androiddex.core.apps.InstalledAppsRepository
 import dev.androiddex.core.system.DexHelperState
 import dev.androiddex.core.system.DexSessionManager
+import dev.androiddex.core.system.ShizukuTaskController
+import dev.androiddex.core.window.TaskInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -95,6 +97,7 @@ fun DesktopShellScreen(drawerOpen: MutableStateFlow<Boolean>, displayId: Int) {
     val pinnedStore = remember(context) { PinnedAppsStore(context) }
     val pinnedPackages by pinnedStore.pinned.collectAsState(initial = emptySet())
     val helperState by DexSessionManager.helperState.collectAsState()
+    val taskController = remember { ShizukuTaskController() }
 
     var apps by remember { mutableStateOf(emptyList<AppInfo>()) }
     var loading by remember { mutableStateOf(true) }
@@ -102,6 +105,7 @@ fun DesktopShellScreen(drawerOpen: MutableStateFlow<Boolean>, displayId: Int) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     var launching by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var tasks by remember { mutableStateOf(emptyList<TaskInfo>()) }
     val searchFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
 
@@ -109,6 +113,17 @@ fun DesktopShellScreen(drawerOpen: MutableStateFlow<Boolean>, displayId: Int) {
         while (true) {
             now = LocalDateTime.now()
             delay(1_000)
+        }
+    }
+
+    LaunchedEffect(displayId, helperState) {
+        if (helperState is DexHelperState.Connected) {
+            while (true) {
+                tasks = withContext(Dispatchers.IO) { taskController.listTasks(displayId) }
+                delay(2_000)
+            }
+        } else {
+            tasks = emptyList()
         }
     }
 
@@ -239,10 +254,17 @@ fun DesktopShellScreen(drawerOpen: MutableStateFlow<Boolean>, displayId: Int) {
 
                 Taskbar(
                     pinnedApps = pinnedApps,
+                    openTasks = tasks.filter { it.packageName != context.packageName },
                     launching = launching,
                     onHome = { drawerOpen.value = false },
                     onApps = { drawerOpen.value = true },
                     onLaunch = ::launchApp,
+                    onCloseTask = { taskId ->
+                        scope.launch {
+                            taskController.closeTask(taskId)
+                            tasks = tasks.filterNot { it.taskId == taskId }
+                        }
+                    },
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 )
             }
@@ -384,10 +406,12 @@ private fun PinnedShortcuts(
 @Composable
 private fun Taskbar(
     pinnedApps: List<AppInfo>,
+    openTasks: List<TaskInfo>,
     launching: String?,
     onHome: () -> Unit,
     onApps: () -> Unit,
     onLaunch: (String) -> Unit,
+    onCloseTask: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -435,6 +459,12 @@ private fun Taskbar(
             }
         }
 
+        openTasks.take(4).forEach { task ->
+            TaskChip(task = task, onClick = {
+                task.packageName?.let(onLaunch)
+            }, onClose = { onCloseTask(task.taskId) })
+        }
+
         TaskbarSeparator()
 
         IconButton(onClick = onApps, modifier = Modifier.size(44.dp)) {
@@ -444,6 +474,25 @@ private fun Taskbar(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+@Composable
+private fun TaskChip(task: TaskInfo, onClick: () -> Unit, onClose: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0x1AFFFFFF))
+            .clickable(onClick = onClick)
+            .padding(start = 9.dp, end = 3.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = (task.packageName ?: "Tarea ${task.taskId}").substringAfterLast('.').take(14),
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+        )
+        TextButton(onClick = onClose) { Text("×") }
     }
 }
 

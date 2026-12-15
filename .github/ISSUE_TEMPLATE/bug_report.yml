@@ -1,0 +1,31 @@
+name: Informe de bug
+description: Reporta un fallo reproducible de Android-Dex.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Descripción
+      description: Qué ocurre y qué esperabas.
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Dispositivo y ROM
+      placeholder: Poco X8 Pro, HyperOS 4, Android 17
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: Versión de Android-Dex
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducir
+    validations:
+      required: true

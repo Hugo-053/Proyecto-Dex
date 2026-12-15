@@ -34,8 +34,11 @@ object DexSessionManager {
 
     private const val TAG = "AndroidDexSession"
     private const val PREFS_NAME = "dex_session"
+    private const val KEY_ACTIVE = "active"
     private const val KEY_PIN = "pin"
     private const val KEY_SCHEME = "scheme"
+    private const val KEY_SHELL_PACKAGE = "shell_package"
+    private const val KEY_SHELL_CLASS = "shell_class"
     private const val WATCHDOG_INTERVAL_MS = 5_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -66,12 +69,16 @@ object DexSessionManager {
             val application = context.applicationContext
             appContext = application
             client = ShizukuHelperClient(application)
+            displaySettings = DexSettings.load(application)
             scope.launch { watchdogLoop() }
         }
     }
 
     private fun requireClient(): ShizukuHelperClient =
         client ?: error("DexSessionManager.init(context) no se ha llamado")
+
+    /** Punto de inyección para las implementaciones de :core:window. */
+    internal fun requireTaskClient(): ShizukuHelperClient = requireClient()
 
     fun connect(): Boolean = synchronized(lock) {
         val helper = requireClient()
@@ -133,6 +140,7 @@ object DexSessionManager {
                 .onFailure { Log.w(TAG, "No se pudo parar el servidor", it) }
             _remoteDesktop.value = null
             _lastError.value = null
+            prefs()?.edit()?.putBoolean(KEY_ACTIVE, false)?.apply()
         }
     }
 
@@ -147,7 +155,53 @@ object DexSessionManager {
             shellComponent = null
             _remoteDesktop.value = null
             _lastError.value = null
+            prefs()?.edit()?.putBoolean(KEY_ACTIVE, false)?.apply()
         }
+    }
+
+    /**
+     * Reconstruye una sesión que estaba activa cuando Android terminó el
+     * proceso. Solo se llama desde una Activity/servicio iniciado por el
+     * usuario, respetando las restricciones de arranque en segundo plano.
+     */
+    fun restorePersistedSession(): Boolean = synchronized(lock) {
+        if (_remoteDesktop.value != null && wanted) return true
+        val preferences = prefs() ?: return false
+        if (!preferences.getBoolean(KEY_ACTIVE, false)) return false
+        val packageName = preferences.getString(KEY_SHELL_PACKAGE, null)
+            ?: return false.also { _lastError.value = "Falta el paquete del shell guardado" }
+        val className = preferences.getString(KEY_SHELL_CLASS, null)
+            ?: return false.also { _lastError.value = "Falta la clase del shell guardada" }
+        shellComponent = ComponentName(packageName, className)
+        displaySettings = DexSettings.load(appContext ?: return false)
+        val helper = requireClient()
+        if (!helper.start()) {
+            _lastError.value = (helper.state.value as? DexHelperState.Failed)?.message
+                ?: "No se pudo restaurar el helper de Shizuku"
+            return false
+        }
+        wanted = true
+        if (!helper.startStreamServer(
+                port = displaySettings.port,
+                shellComponent = shellComponent,
+                width = displaySettings.width,
+                height = displaySettings.height,
+                densityDpi = displaySettings.densityDpi,
+            )
+        ) {
+            wanted = false
+            _lastError.value = "No se pudo restaurar el servidor de streaming"
+            return false
+        }
+        val restored = parseSession(helper.streamInfo())
+        if (restored == null) {
+            wanted = false
+            _lastError.value = "El servidor restaurado no devolvió la sesión"
+            return false
+        }
+        _remoteDesktop.value = restored
+        _lastError.value = null
+        true
     }
 
     fun launchOnStream(packageName: String): Boolean = synchronized(lock) {
@@ -209,13 +263,30 @@ object DexSessionManager {
         )
     }
 
+    /**
+     * Métricas de la sesión activa. Devuelve null si no hay sesión o si el
+     * helper no responde; la UI debe tratar ambos casos como "sin datos".
+     */
+    fun streamStats(): StreamStats? {
+        // La consulta al helper puede tardar; no se retiene el lock del gestor
+        // para no bloquear al watchdog ni a los cambios de sesión.
+        val helper = synchronized(lock) {
+            if (_remoteDesktop.value == null) return null
+            requireClient()
+        }
+        return helper.streamStats()
+    }
+
     /** Puerto de la sesión activa (o el guardado, si aún no hay sesión). */
     fun activeSettings(): DexDisplaySettings = displaySettings
 
     private fun persist(session: RemoteDesktopSession) {
         prefs()?.edit()
+            ?.putBoolean(KEY_ACTIVE, true)
             ?.putString(KEY_PIN, session.pin)
             ?.putString(KEY_SCHEME, session.scheme)
+            ?.putString(KEY_SHELL_PACKAGE, shellComponent?.packageName)
+            ?.putString(KEY_SHELL_CLASS, shellComponent?.className)
             ?.apply()
     }
 

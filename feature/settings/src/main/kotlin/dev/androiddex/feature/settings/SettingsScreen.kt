@@ -30,15 +30,15 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
 
         SettingRow(
             title = "Modo de conexión",
-            value = "Inalámbrico (pendiente de implementar)",
+            value = "LAN local · escritorio extendido y espejo MediaProjection",
         )
         SettingRow(
             title = "Calidad de vídeo",
-            value = "1080p · 30 fps · H.264",
+            value = "H.264 · bitrate adaptativo · resolución configurable en Escritorio",
         )
         SettingRow(
             title = "Emparejamiento",
-            value = "PIN local (pendiente)",
+            value = "PIN temporal de 6 dígitos en la URL de sesión",
         )
         SettingRow(
             title = "Privacidad",

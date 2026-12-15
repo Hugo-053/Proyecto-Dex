@@ -33,6 +33,7 @@ class H264StreamEncoder(
     private val bitrate: Int = 8_000_000,
     private val frameRate: Int = 60,
     private val tag: String = "AndroidDexEncoder",
+    private val displayFactory: ((Surface) -> VirtualDisplay)? = null,
 ) {
 
     interface Listener {
@@ -46,6 +47,7 @@ class H264StreamEncoder(
     private var inputSurface: Surface? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var drainThread: Thread? = null
+    @Volatile private var currentBitrate = bitrate
 
     private var sps: ByteArray? = null
     private var pps: ByteArray? = null
@@ -54,6 +56,8 @@ class H264StreamEncoder(
     val displayId: Int
         get() = virtualDisplay?.display?.displayId ?: -1
 
+    val activeBitrate: Int get() = currentBitrate
+
     @Synchronized
     fun start(listener: Listener) {
         check(!running.get()) { "El encoder ya está en marcha" }
@@ -61,6 +65,7 @@ class H264StreamEncoder(
         configSent = false
         sps = null
         pps = null
+        currentBitrate = bitrate
 
         val mediaCodec = try {
             createCodec()
@@ -79,7 +84,7 @@ class H264StreamEncoder(
         }
 
         try {
-            virtualDisplay = ShellDisplays.create(
+            virtualDisplay = displayFactory?.invoke(surface) ?: ShellDisplays.create(
                 baseContext = baseContext,
                 name = "Android-Dex Stream",
                 widthPx = width,
@@ -106,6 +111,24 @@ class H264StreamEncoder(
         }.onFailure {
             Log.w(tag, "No se pudo pedir keyframe", it)
         }
+    }
+
+    /**
+     * Ajuste de bitrate en caliente. Algunos codecs OEM ignoran el parámetro;
+     * en ese caso se conserva el valor anterior y el stream sigue operativo.
+     */
+    fun setBitrate(target: Int): Boolean {
+        val value = target.coerceIn(MIN_BITRATE, MAX_BITRATE)
+        if (value == currentBitrate) return true
+        return runCatching {
+            codec?.setParameters(Bundle().apply {
+                putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, value)
+            }) ?: return false
+            currentBitrate = value
+            true
+        }.onFailure {
+            Log.w(tag, "El codec no aceptó bitrate=$value", it)
+        }.getOrDefault(false)
     }
 
     @Synchronized
@@ -331,5 +354,10 @@ class H264StreamEncoder(
         val copy = ByteArray(remaining())
         get(copy)
         return copy
+    }
+
+    private companion object {
+        const val MIN_BITRATE = 1_500_000
+        const val MAX_BITRATE = 8_000_000
     }
 }

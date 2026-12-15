@@ -23,3 +23,6 @@ Android. En particular:
   la inyección de entrada. No se incluye código de scrcpy en esta versión.
 - Shizuku (https://github.com/RikkaApps/Shizuku), licencia Apache-2.0.
   Se usa como API de permisos.
+- ZXing core (https://github.com/zxing/zxing), Copyright ZXing authors,
+  licencia Apache-2.0. `com.google.zxing:core` 3.5.4 se usa solo para generar
+  el QR de emparejamiento en el móvil.
