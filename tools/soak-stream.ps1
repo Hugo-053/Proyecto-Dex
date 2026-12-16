@@ -54,7 +54,7 @@ function Send-Json {
     $segment = [System.ArraySegment[byte]]::new($bytes)
     $cts = [System.Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(10))
     try {
-        $Socket.SendAsync(
+        $null = $Socket.SendAsync(
             $segment,
             [System.Net.WebSockets.WebSocketMessageType]::Text,
             $true,
@@ -130,7 +130,7 @@ function Connect-Stream {
     try {
         $cts = [System.Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(12))
         try {
-            $socket.ConnectAsync($script:WsUri, $cts.Token).GetAwaiter().GetResult()
+            $null = $socket.ConnectAsync($script:WsUri, $cts.Token).GetAwaiter().GetResult()
         } finally {
             $cts.Dispose()
         }

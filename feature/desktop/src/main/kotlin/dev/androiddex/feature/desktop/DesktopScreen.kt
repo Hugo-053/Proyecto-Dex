@@ -59,6 +59,7 @@ import java.util.Locale
 
 private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
 private const val STATS_POLL_MS = 2_000L
+private const val ADDRESS_POLL_MS = 5_000L
 
 @Composable
 fun DesktopScreen(
@@ -87,7 +88,7 @@ fun DesktopScreen(
     var portInput by remember(remoteSettings.port) { mutableStateOf(remoteSettings.port.toString()) }
     var remoteBusy by remember { mutableStateOf(false) }
     var remoteMessage by remember { mutableStateOf<String?>(null) }
-    val localAddresses = remember { DexNetwork.localIpv4Addresses() }
+    var localAddresses by remember { mutableStateOf(emptyList<String>()) }
 
     val permissionListener = remember {
         Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
@@ -120,8 +121,20 @@ fun DesktopScreen(
     LaunchedEffect(refreshKey) {
         loading = true
         displays = withContext(Dispatchers.IO) { DisplayRepository(context).listDisplays() }
+        localAddresses = withContext(Dispatchers.IO) { DexNetwork.localIpv4Addresses() }
         shizukuStatus = ShizukuBridge.status()
         loading = false
+    }
+
+    // La IP de Wi-Fi puede cambiar por DHCP mientras la sesión sigue viva;
+    // la URL y el QR deben seguir mostrando una dirección alcanzable.
+    LaunchedEffect(remoteSession) {
+        if (remoteSession == null) return@LaunchedEffect
+        while (true) {
+            val latest = withContext(Dispatchers.IO) { DexNetwork.localIpv4Addresses() }
+            if (latest != localAddresses) localAddresses = latest
+            delay(ADDRESS_POLL_MS)
+        }
     }
 
     LaunchedEffect(shizukuStatus) {
