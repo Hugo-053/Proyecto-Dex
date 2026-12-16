@@ -21,7 +21,8 @@ receptor. Fecha: 2026-12-11.
 - Banda del móvil: Wi-Fi 5/6 GHz (misma subred que el portátil).
 - Portátiles por Wi-Fi: 1 (receptor) + el equipo de desarrollo.
 - Subred: `192.168.1.0/24`.
-- Móvil: `192.168.1.139` (`wlan0`); portátil: `192.168.1.135`.
+- Móvil: `192.168.1.139` (`wlan0`, IP de la sesión de laboratorio; la Wi-Fi
+  actual del Poco es `192.168.1.133`); portátil: `192.168.1.135`.
 - ICMP al móvil filtrado; TCP al puerto 8765 funciona.
 
 ## Display virtual y apps

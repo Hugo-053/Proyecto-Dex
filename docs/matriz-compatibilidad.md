@@ -15,6 +15,7 @@ No se marca como validado un comportamiento que solo se haya compilado.
 | WebSocket + WebCodecs | Pendiente | Validado en sesiones cortas | Pendiente | Pendiente | Funcional |
 | Calidad adaptativa/RTT | Pendiente | Pendiente soak | Pendiente | Pendiente | Implementado |
 | Emparejamiento (URL, QR, PIN automático) | Pendiente | URL/PIN, reconexión automática y restauración del PIN validadas en emulador; QR pendiente en pantalla | Pendiente | Pendiente | Implementado |
+| Selección de IP de Wi-Fi | Pendiente | Fix `bcc206b` con 5 tests; URL/QR pendientes de confirmar en pantalla | Pendiente | Pendiente | Implementado |
 | Portapapeles remoto (uid shell) | Pendiente | Mecanismo set/get verificado en emulador API 37 | Pendiente | Pendiente | Implementado, validar en HyperOS |
 | Soak de 1 hora | Pendiente | Script `tools/soak-stream.ps1` listo | Pendiente | Pendiente | Pendiente de dispositivo |
 | MediaProjection sin Shizuku | Pendiente | Pendiente | Pendiente | Pendiente | Implementado, validar |
@@ -31,6 +32,18 @@ No se marca como validado un comportamiento que solo se haya compilado.
 - Light/dark, RTL, fuente al 200 %, TalkBack, multi-window y red lenta.
 - Sesión remota de 30 minutos para Fase 0 y de 60 minutos para M3, registrando
   fps, bitrate, RTT, reconexiones, temperatura y consumo.
+
+## Reinstalación limpia en el Poco (2026-12-16)
+
+- **Estado:** Android-Dex `0.1.0-alpha01` y Shizuku `13.6.0` instalados de cero
+  a las 01:30 (`firstInstallTime` de ambos paquetes); `shizuku_server` activo.
+- **APK:** `Android-Dex-0.1.0-alpha01-debug.apk`, SHA-256
+  `4F11CE7FF5EC8E6BB7ABA1939D70A4F91BC5062BECF60E7096A2C883931ECCD2`.
+- **Red:** Wi-Fi del Poco `192.168.1.133` (`wlan0`); datos móviles
+  `10.18.179.135` (`ccmni1`) descartados por el fix de `DexNetwork`.
+- **Pendiente:** conceder el permiso de Shizuku, iniciar el escritorio y
+  confirmar la URL/QR y la conexión desde el PC. Evidencia:
+  `87-poco-reinstalado.png`.
 
 ## Última validación en emulador
 

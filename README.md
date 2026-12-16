@@ -4,12 +4,13 @@
 
 | Campo | Valor |
 | --- | --- |
-| Estado | Fase 0 validada; M1 endurecido; M2/M3/M4/M5 con código completo; validación física y soak de 1 h pendientes |
+| Estado | **0.1.0-alpha01** (APK de depuración); validación física completa y soak de 1 h pendientes |
+| Release | [GitHub Releases · v0.1.0-alpha01](https://github.com/Hugo-053/Proyecto-Dex/releases/tag/v0.1.0-alpha01) |
 | Dispositivo de referencia | Poco X8 Pro (8/256), HyperOS 4 / Android 17 (API 37) |
 | Equipo de desarrollo | 2 portátiles (desarrollo + receptor), red 5 GHz / Ethernet |
 | Licencia | Apache-2.0 |
-| Modo principal | Escritorio local en una pantalla externa inalámbrica; streaming web queda como prototipo. |
-| Base de permisos | Shizuku (ADB inalámbrico, sin root) |
+| Modo principal | Escritorio remoto por Wi-Fi en el navegador; pantalla externa y espejo como alternativas |
+| Base de permisos | Shizuku (ADB, sin root) |
 | Nombre | `Android-Dex` como nombre de trabajo; marca pública pendiente |
 
 > "Android" y "DeX" son marcas registradas de Google y Samsung. El nombre se mantiene como identificador interno del proyecto; antes de publicar en F-Droid/Play se elegirá una marca propia.
@@ -20,6 +21,7 @@
 
 > Estado detallado, fases completadas, pendientes y bloqueos:
 > [`docs/estado-y-fases.md`](docs/estado-y-fases.md).
+> Guía de Shizuku: [`docs/onboarding-shizuku.md`](docs/onboarding-shizuku.md).
 
 - [x] Documento de plan y decisiones iniciales.
 - [x] Esqueleto Gradle multi-módulo.
@@ -31,59 +33,134 @@
 - [x] M4: fallback MediaProjection con consentimiento nativo y FGS.
 - [x] M5: detección de displays físicos y lanzamiento en display externo.
 - [x] M6: CI, onboarding, matriz de compatibilidad y plantillas de comunidad.
+- [x] Primera release pública: `v0.1.0-alpha01` con APK de depuración.
 - [ ] Soak de 1 hora de M3, soak de 30 minutos de Fase 0 y freeform tras reinicio.
-- [ ] Primera release pública.
 
-## Inicio rápido
+## Descarga
 
-Requisitos: JDK 21, Android SDK Platform 37.1, Build-Tools 36.0.0 y un dispositivo o emulador.
+La primera alpha está en **[GitHub Releases · v0.1.0-alpha01](https://github.com/Hugo-053/Proyecto-Dex/releases/tag/v0.1.0-alpha01)**.
+
+- `Android-Dex-0.1.0-alpha01-debug.apk` — APK de **depuración** firmada con la clave de debug. Sirve para probar; no es una build de producción.
+- SHA-256: `4F11CE7FF5EC8E6BB7ABA1939D70A4F91BC5062BECF60E7096A2C883931ECCD2`.
+- Shizuku **no** se incluye en el release: instálalo desde su [fuente oficial](https://github.com/RikkaApps/Shizuku/releases).
+
+## Requisitos
+
+### Móvil
+
+- Android 10 o superior (`minSdk 29`); el proyecto compila contra API 37.1 y apunta a API 37.
+- **Shizuku 13.x en ejecución** (probado con 13.6.0); no requiere root.
+- Opciones de desarrollador y depuración USB o inalámbrica para arrancar Shizuku.
+- HyperOS/MIUI, One UI, ColorOS, OriginOS o EMUI: permite **inicio automático** y quita restricciones de batería a Shizuku y Android-Dex.
+- Para el modo extendido, una pantalla externa Miracast/Cast o el display virtual del modo remoto.
+
+### Receptor
+
+- PC, tablet o TV con **Chrome o Edge actuales** y soporte de **WebCodecs H.264**.
+- Misma red local que el móvil, sin aislamiento de clientes; se recomienda Wi-Fi 5 GHz o Ethernet.
+- Puerto **8765** accesible (se puede cambiar en la app).
+
+### Desarrollo
+
+- JDK 21 (JBR de Android Studio), Android SDK Platform 37.1, Platform-Tools y Build-Tools 36.0.0.
+- AGP 9.5.3, Kotlin 2.5.0 y el Gradle Wrapper incluido.
+- El SDK se localiza con `local.properties` (`sdk.dir=...`) o con `ANDROID_HOME`.
+
+## Instalar Shizuku y arrancarlo
+
+Shizuku es la base de permisos: ejecuta el helper de Android-Dex con identidad `shell` (equivalente a ADB) sin root. Concede permisos equivalentes a ADB (display virtual, tareas e inyección de entrada); instálalo solo desde su fuente oficial.
+
+1. Instala Shizuku desde [su release oficial](https://github.com/RikkaApps/Shizuku/releases) o desde Play Store.
+2. Activa **Opciones de desarrollador → Depuración USB** (o **Depuración inalámbrica**).
+3. Conecta el móvil al PC por USB o por ADB inalámbrico y ejecuta desde el PC:
 
 ```bash
-./gradlew :app:assembleDebug
-./gradlew :app:installDebug
+adb shell 'pm_path=$(pm path moe.shizuku.privileged.api) && apk_path=${pm_path#package:} && $(dirname $apk_path)/lib/*/libshizuku.so'
 ```
 
-El SDK se localiza con `local.properties` (`sdk.dir=...`) o con `ANDROID_HOME`.
+   En PowerShell usa comillas simples, como arriba, para que `$` no se expanda. En versiones antiguas de Shizuku el comando era `adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh`; con 13.6.0 funciona el anterior.
 
-### Usar el escritorio en una pantalla externa
+4. Comprueba que el servidor está vivo:
 
-1. Conecta el televisor desde los ajustes rápidos del Poco: **Emitir/Cast/Proyección inalámbrica**. La TV debe admitir Miracast/Screen Mirroring y Android debe mostrar un display secundario.
+```bash
+adb shell ps -A | grep shizuku_server
+```
+
+5. Abre Shizuku y verifica que aparece en ejecución. Tras reiniciar el móvil hay que arrancarlo otra vez (o configurar el autoarranque en Wi-Fi de confianza de Shizuku 13.6+).
+
+## Manual de funcionamiento
+
+### 1. Arrancar el escritorio remoto
+
+1. Instala `Android-Dex-0.1.0-alpha01-debug.apk` en el móvil.
+2. Abre **Android-Dex** y pulsa **Conceder permiso** en la tarjeta **Shizuku**; acepta el diálogo. La tarjeta debe quedar en **Listo**.
+3. En **Escritorio remoto** elige la resolución (1920×1080 por defecto) y el puerto (8765). Pulsa **Iniciar escritorio**.
+4. Espera a que la tarjeta pase a **Activo**. Muestra la URL de emparejamiento, el PIN, el display virtual y el estado del receptor.
+5. Pulsa **Copiar URL** o **Mostrar QR** para llevar la URL al receptor.
+
+### 2. Conectar el receptor
+
+1. En el PC/tablet abre la URL `https://<ip-wifi-del-movil>:8765/#<PIN>`.
+2. Acepta el aviso de certificado autofirmado: **Avanzado → Continuar a <ip> (no seguro)**. Es normal; el certificado se genera en el móvil.
+3. La página muestra el escritorio. El HUD indica resolución, fps, bitrate, RTT, sesión y reconexiones.
+
+### 3. Manejar el escritorio
+
+- **Apps fijadas:** un clic abre la app en el display virtual (no en la pantalla del móvil).
+- **Cajón:** `Alt+A` o el botón **Apps**; escribe para filtrar y pulsa una app para abrirla.
+- **Inicio:** botón **Inicio** o `Alt+Inicio` para volver al shell.
+- **Tareas:** el chip de la barra devuelve a la tarea; la **×** la cierra (`am stack remove`).
+- **Portapapeles:** `Ctrl+C` o **Copiar del móvil** trae lo copiado en Android; `Ctrl+V` o **Pegar en el móvil** envía el texto del PC y lo pega en Android.
+- **Detener:** **Detener** en la app o en la notificación de la sesión.
+
+La sesión está pensada para sobrevivir a cambiar de pestaña, poner la app en segundo plano o recrear la Activity. HyperOS puede matarla si restringe la batería; revisa el autostart y las optimizaciones.
+
+### 4. Detalles del receptor
+
+- El PIN se genera por sesión. Viaja en el fragmento (`#`) de la URL, que no se envía al servidor; el receptor lo guarda en `sessionStorage` y lo usa para autenticar el WebSocket.
+- Si el handshake falla dos veces, el receptor muestra el diálogo de PIN. Un `401` es PIN incorrecto; un `409` significa que ya hay otro receptor conectado (solo se admite uno).
+- Si el servidor se cae, el receptor consulta `GET /health` y reintenta con backoff en lugar de pedir el PIN; si el helper vuelve, reconecta solo.
+- El receptor usa WebCodecs; la conexión es **solo LAN**, sin telemetría ni nube.
+
+## Solución de problemas
+
+| Síntoma | Qué comprobar |
+| --- | --- |
+| El navegador no carga la URL | Usa la IP de **Wi-Fi** del móvil, no la de datos móviles; comprueba que ambos están en la misma red y que no hay aislamiento de clientes. Prueba `https://<ip>:8765/health` (debe responder `ok`). |
+| Aviso de certificado | Es esperado: certificado autofirmado. Avanzado → Continuar. |
+| `401` / diálogo de PIN | PIN incorrecto o sesión reiniciada; copia la URL actual desde la app. |
+| `409` | Ya hay otro receptor; cierra la otra pestaña. |
+| Shizuku «No está en marcha» | Vuelve a arrancarlo por ADB y pulsa **Actualizar** en Android-Dex. |
+| Shizuku «Falta conceder permiso» | Pulsa **Conceder permiso** y acepta; si no aparece el diálogo, abre Shizuku una vez. |
+| La entrada remota no responde en HyperOS/MIUI | Revisa **Depuración USB (Ajustes de seguridad)** en Opciones de desarrollador; algunas ROM limitan la inyección sin ese ajuste. |
+| 0 fps en reposo o primer frame antiguo | Limitación del códec software del emulador; al interactuar se refresca. En el Poco se usa el códec hardware. |
+| La sesión muere en segundo plano | Quita restricciones de batería y activa autostart para Android-Dex y Shizuku. |
+
+## Compilar y probar
+
+```bash
+# Windows: .\gradlew.bat ...
+./gradlew :app:assembleDebug
+./gradlew :app:lintDebug
+./gradlew :core:system:test
+```
+
+Instalar el APK de debug:
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+La release pública usa un APK de depuración; la firma de producción queda pendiente.
+
+## Usar una pantalla externa (modo extendido)
+
+1. Conecta el televisor desde los ajustes rápidos: **Emitir/Cast/Proyección inalámbrica**. La TV debe admitir Miracast/Screen Mirroring y Android debe mostrar un display secundario.
 2. En Android-Dex concede el permiso de Shizuku y actualiza la lista de pantallas.
-3. Pulsa **Abrir escritorio aquí** en el display del televisor. El shell y el lanzamiento de apps van directamente a esa pantalla; no se inicia el servidor web.
-4. Empareja un teclado y un ratón Bluetooth con el móvil para manejar las apps.
+3. Pulsa **Abrir escritorio aquí** en el display del televisor. El shell y las apps van a esa pantalla; no se inicia el servidor web.
+4. Empareja teclado y ratón Bluetooth con el móvil para manejarlo.
 
-El POCO X8 Pro no admite DisplayPort Alt Mode; USB-C a HDMI no puede sacar vídeo en este modelo. Las apps se abren en el display externo. Las ventanas flotantes dependen de que HyperOS permita el modo freeform.
-### Probar el prototipo remoto (legacy)
-
-1. Instala el APK, concede el permiso de Shizuku y elige resolución y puerto en
-   la pestaña **Escritorio**.
-2. Pulsa **Iniciar escritorio remoto**; aparece una notificación con la sesión
-   activa y la acción **Detener**.
-3. Abre en Chrome o Edge del PC la URL `https://<ip-del-móvil>:<puerto>/#<pin>`
-   que muestra la app.
-4. Acepta el aviso del certificado autofirmado (se genera en el móvil).
-5. Verás el escritorio de Android-Dex dentro del display virtual: fondo, reloj,
-   barra de tareas y apps fijadas.
-6. Usa **Inicio** y **Apps** en la barra del receptor, o los atajos
-   **Alt+Inicio** y **Alt+A**. Un clic en una app la abre en el display virtual.
-
-La sesión sobrevive a cambiar de pestaña, poner la app en segundo plano o
-recrear la Activity. El móvil solo hace falta para arrancar el escritorio; para
-pararlo, usa **Detener** en la app o en la notificación.
-
-El PIN se genera al arrancar el servidor y viaja en el fragmento (`#`) de la
-URL, que no se envía al servidor; el receptor lo mueve a `sessionStorage` y lo
-usa para autenticar el WebSocket. Si el handshake falla dos veces, la página
-abre un diálogo de PIN en vez de reintentar en bucle.
-
-La app permite copiar la URL y generar un QR para emparejar sin teclear. Con la
-sesión abierta, `Ctrl+C` trae al PC lo copiado en el móvil y `Ctrl+V` envía lo
-copiado en el PC y lo pega en Android; los botones **Copiar del móvil** y
-**Pegar en el móvil** hacen lo mismo si el navegador bloquea el acceso directo
-al portapapeles.
-
-El receptor necesita WebCodecs (Chrome/Edge actuales). La conexión es
-LAN-only, sin telemetría ni nube.
+El Poco X8 Pro no admite DisplayPort Alt Mode; USB-C a HDMI no puede sacar vídeo en este modelo. Las ventanas flotantes dependen de que HyperOS permita freeform.
 
 ---
 
@@ -238,11 +315,11 @@ Recomendación: helper para display virtual e input; binder directo para consult
 
 ---
 
-## 5. Requisitos
+## 5. Entorno de laboratorio
 
 ### Desarrollo
 
-- Este portátil con la última **Android Studio**, SDK Platform 37, Platform-Tools y JDK incluido (JBR 21). El JDK 8 actual no sirve para AGP moderno.
+- Este portátil con la última **Android Studio**, SDK Platform 37.1, Platform-Tools y JDK incluido (JBR 21). El JDK 8 actual no sirve para AGP moderno.
 - Emulador API 37 (o 36 como respaldo) con pantalla secundaria.
 - **scrcpy** reciente para las pruebas de concepto.
 - Segundo portátil como receptor del stream.
@@ -362,7 +439,7 @@ El proyecto no se cancela si falla 2, 3, 4 o 5: cambia el alcance del MVP. El ú
 | **M3 — Streaming** | WebSocket/WebCodecs validado, pairing PIN + QR, reconexión, RTT, estadísticas, portapapeles y calidad adaptativa | Sesión de 1 hora estable en LAN |
 | **M4 — Espejo** | MediaProjection, consentimiento nativo, FGS y receptor compartido | Funciona en un móvil sin Shizuku para visualizar |
 | **M5 — Cableado** | Detección de display físico y lanzamiento del shell en pantalla externa | Un dispositivo externo validado por la comunidad |
-| **M6 — Release** | CI, onboarding, matriz, plantillas y revisión de licencias | Marca, firma y primera versión pública instalable |
+| **M6 — Release** | CI, onboarding, matriz, plantillas y revisión de licencias | `v0.1.0-alpha01` publicada (APK debug); marca, firma y F-Droid pendientes |
 
 ---
 
@@ -396,9 +473,9 @@ El proyecto no se cancela si falla 2, 3, 4 o 5: cambia el alcance del MVP. El ú
 
 ## 10. Próximos pasos
 
-1. Recuperar el entorno: desbloquear el Poco, arrancar Shizuku y reconectar adb.
-2. Instalar el APK de M1 y validar el circuito completo desde el navegador:
-   escritorio visible, apps fijadas, cajón con buscador, Inicio/Apps y atajos.
+1. Conceder el permiso de Shizuku en el Poco e iniciar el escritorio remoto.
+2. Confirmar que la URL y el QR usan la IP de Wi-Fi (`wlan0`), no la de datos
+   móviles, y abrir el receptor desde el PC.
 3. Repetir el soak de 30 minutos con el servicio en primer plano y sin adb.
 4. Ejecutar el soak de 1 hora de M3 con `tools/soak-stream.ps1` y
    `-ClipboardSmoke`; validar también el portapapeles a mano en Chrome y Edge.

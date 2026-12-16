@@ -1,7 +1,7 @@
 # Estado y fases de Android-Dex
 
-> **Documento vivo.** Última actualización: **2026-12-15**.
-> Base: commits `668a370` (cierre de Fase 0) y `f51b278` (M1).
+> **Documento vivo.** Última actualización: **2026-12-16**.
+> Base: `bcc206b` (selección de IP de Wi-Fi) y release `v0.1.0-alpha01`.
 > Este documento es el punto de entrada para retomar el proyecto: qué está
 > hecho, qué falta, qué está bloqueado y cuál es el siguiente paso.
 >
@@ -27,10 +27,11 @@ el display sobrevive a la desconexión del receptor.
 M1 está implementado y compila: servicio en primer plano, singleton de sesión,
 persistencia/restauración, shell Compose dentro del display virtual (fondo,
 reloj, barra de tareas, apps fijadas, cajón con buscador) y botones
-**Inicio**/**Apps** en el receptor. Lo que falta es la validación en el
-dispositivo: el Poco sigue desconectado para adb y el soak formal de 30 minutos
-no se ha repetido con el servicio. Sí se ha instalado y arrancado el APK en un
-emulador API 37, sin crash de runtime.
+**Inicio**/**Apps** en el receptor. La validación en el dispositivo sigue
+pendiente de la sesión completa: el Poco ya está conectado por adb, ambas apps
+se reinstalaron limpias el 2026-12-16 y Shizuku corre como servidor, pero falta
+conceder el permiso e iniciar el escritorio. El soak formal de 30 minutos no se
+ha repetido con el servicio.
 
 | Pregunta | Respuesta corta |
 | --- | --- |
@@ -39,7 +40,7 @@ emulador API 37, sin crash de runtime.
 | ¿Hay streaming estable? | Validado en sesiones cortas y en ~11 min de soak; el soak formal de 30 min sigue pendiente. |
 | ¿Hay ventanas reales? | Hay controlador y fallback; freeform está pendiente de reinicio y validación. |
 | ¿Cuál es el siguiente hito? | Validar M1–M5 en dispositivo y repetir el soak. |
-| ¿Qué bloquea ahora? | El Poco no está conectado; freeform necesita reinicio y el soak requiere un dispositivo persistente. |
+| ¿Qué bloquea ahora? | Falta conceder el permiso de Shizuku e iniciar la sesión; freeform necesita reinicio y el soak requiere una sesión estable. |
 
 ---
 
@@ -82,21 +83,24 @@ emulador API 37, sin crash de runtime.
 | Streaming endurecido (M3) | 🟡 | RTT, estadísticas completas, bitrate adaptativo, emparejamiento con QR, portapapeles remoto y script de soak; falta la sesión real de 1 h. |
 | Espejo con MediaProjection (M4) | 🟡 | Servicio FGS y consentimiento nativo implementados; falta validar en dispositivos. |
 | Displays físicos (M5) | 🟡 | Detección y lanzamiento en display externo implementados; matriz física pendiente. |
-| Release pública (M6) | 🟡 | CI, onboarding, matriz y plantillas añadidos; falta marca, firma y publicación. |
+| Release pública (M6) | 🟡 | `v0.1.0-alpha01` publicada con APK de depuración; falta marca, firma y F-Droid. |
+| Selección de IP de emparejamiento | ✅ | `DexNetwork` prioriza Wi-Fi/Ethernet/USB y deja los datos móviles al final; 5 tests y commit `bcc206b`. |
 
 ### 3.2 Estado de Git
 
-- Rama: `master`.
+- Rama: `master`, al día con `origin/master` tras publicar `v0.1.0-alpha01`.
 - Base: `c2634ab` (`Creamos la primera version de Android-Dex,`); el trabajo de
   M1–M6 y el cierre de M3 queda en el commit más reciente de `master`.
 - Los hashes `668a370` y `f51b278` citados en la documentación anterior no
   existen en este repositorio: el historial se compactó en `c2634ab`.
 - Remoto: `origin` → https://github.com/Hugo-053/Proyecto-Dex.git.
-- `master` está una confirmación por delante de `origin/master`; no se ha hecho
-  push en esta sesión.
-- `:app:assembleDebug`, `:app:lintDebug` y `test` verificados en esta sesión
-  (incluye `StreamStatsParserTest` y `PairingLinkTest`). El Poco sigue sin
-  conectar y el soak de 1 h queda pendiente.
+- El fix de selección de IP está en `bcc206b`; la release
+  `v0.1.0-alpha01` incluye ese commit.
+- `:app:assembleDebug`, `:app:lintDebug` y `:core:system:test` verificados en
+  esta sesión (incluye los 5 tests de `DexNetwork`). El Poco ya está conectado
+  y el soak de 1 h queda pendiente.
+- APK publicada: `Android-Dex-0.1.0-alpha01-debug.apk`, 50.593.415 bytes,
+  SHA-256 `4F11CE7FF5EC8E6BB7ABA1939D70A4F91BC5062BECF60E7096A2C883931ECCD2`.
 
 ### 3.3 Dispositivo y red
 
@@ -105,11 +109,20 @@ emulador API 37, sin crash de runtime.
 | Modelo | Poco X8 Pro (`2511FPC34G`, `klee_eea`), 8/256 GB |
 | ROM | HyperOS `OS4.0.8.0.XPJEUXM`, Android 17 / API 37, `arm64-v8a` |
 | Root | No |
-| Shizuku | 13.6.0, servicio activo como `shell` (uid 2000), permiso concedido |
-| IP del móvil | `192.168.1.139` (`wlan0`) |
+| Shizuku | 13.6.0, `shizuku_server` activo (PID 12265); permiso de Android-Dex pendiente de conceder. |
+| IP del móvil | `192.168.1.133` (`wlan0`); los datos móviles (`ccmni1`, `10.18.179.135`) se descartan para el emparejamiento. |
 | IP del portátil | `192.168.1.135` |
 | Red | LAN doméstica, Wi-Fi 5/6 GHz; ICMP al móvil filtrado, TCP 8765 OK |
-| adb ahora mismo | 🟡 `emulator-5554` conectado en API 37; el Poco no está detectado |
+| adb ahora mismo | ✅ Poco `JZBIHAAQRWMFAMMJ` (`device`) y `emulator-5554` conectados. |
+| Apps instaladas | Android-Dex `0.1.0-alpha01` y Shizuku `13.6.0`, `firstInstallTime` 2026-12-16 01:30 (reinstalación limpia). |
+
+### 3.4 Corrección de la IP de emparejamiento
+
+La app mostraba `10.18.179.135` (`ccmni1`, datos móviles) porque `DexNetwork`
+ordenaba las IPv4 por nombre. El 2026-12-16 se cambió la prioridad a
+Wi-Fi/Ethernet/USB y se dejaron los datos móviles al final (`bcc206b`), con 5
+tests en `:core:system:test`. La URL debe usar `192.168.1.133` (`wlan0`).
+Pendiente: confirmar URL y QR en pantalla tras conceder el permiso de Shizuku.
 
 ---
 
@@ -480,11 +493,14 @@ navegador; con Shizuku, además se controla.
 
 ### 5.6 M6 — Release pública
 
-**Estado: 🟡 CI, onboarding, matriz y plantillas implementados; publicación pendiente.**
+**Estado: 🟡 `v0.1.0-alpha01` publicada con APK de depuración; firma de producción, marca y F-Droid pendientes.**
 
 - [ ] Elegir marca pública (evitar “Android” y “DeX”).
 - [x] CI: build, lint, tests y artefactos.
-- [ ] Firma de releases y publicación en GitHub Releases + F-Droid.
+- [x] Primera release en GitHub: `v0.1.0-alpha01` con
+      `Android-Dex-0.1.0-alpha01-debug.apk` (SHA-256
+      `4F11CE7FF5EC8E6BB7ABA1939D70A4F91BC5062BECF60E7096A2C883931ECCD2`).
+- [ ] Firma de releases y publicación en F-Droid.
 - [x] Documentación de onboarding de Shizuku y solución de problemas.
 - [x] Matriz de dispositivos y apps.
 - [x] Plantillas de issues/PR y guía de contribución.
@@ -602,7 +618,8 @@ $adb="$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 2. Confirmar que Shizuku está activo y con permiso.
 3. Pestaña **Escritorio** → elegir resolución y puerto → **Iniciar escritorio
    remoto**.
-4. Copiar la URL `https://192.168.1.139:<puerto>/#<pin>`.
+4. Copiar la URL `https://192.168.1.133:<puerto>/#<pin>` (la app elige la IP
+   de Wi-Fi; no uses la de datos móviles).
 5. Abrirla en Chrome/Edge del PC y aceptar el certificado.
 6. Usar el escritorio: **Inicio**, **Apps**, apps fijadas o el buscador. Los
    atajos del receptor son `Alt+Inicio` y `Alt+A`.
@@ -664,7 +681,7 @@ Comandos del helper (`DexHelperMain`):
 
   ```powershell
   pwsh -File tools/soak-stream.ps1 `
-    -Url "https://192.168.1.139:8765/#123456" `
+    -Url "https://192.168.1.133:8765/#123456" `
     -Minutes 60 -Serial <serial-adb> -ClipboardSmoke
   ```
 
