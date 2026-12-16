@@ -52,7 +52,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.titleMedium,
         )
         Text(
-            text = "Versión 0.1.0-alpha01 · Licencia Apache-2.0",
+            text = "Versión 0.1.0-alpha02 · Licencia Apache-2.0",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

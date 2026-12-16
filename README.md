@@ -4,8 +4,8 @@
 
 | Campo | Valor |
 | --- | --- |
-| Estado | **0.1.0-alpha01** (APK de depuración); validación física completa y soak de 1 h pendientes |
-| Release | [GitHub Releases · v0.1.0-alpha01](https://github.com/Hugo-053/Proyecto-Dex/releases/tag/v0.1.0-alpha01) |
+| Estado | **0.1.0-alpha02** (APK de depuración); validación física de M1 en el Poco completada; soak de 1 h en curso y pegado del portapapeles en diagnóstico |
+| Release | [GitHub Releases · v0.1.0-alpha02](https://github.com/Hugo-053/Proyecto-Dex/releases/tag/v0.1.0-alpha02) |
 | Dispositivo de referencia | Poco X8 Pro (8/256), HyperOS 4 / Android 17 (API 37) |
 | Equipo de desarrollo | 2 portátiles (desarrollo + receptor), red 5 GHz / Ethernet |
 | Licencia | Apache-2.0 |
@@ -34,14 +34,21 @@
 - [x] M5: detección de displays físicos y lanzamiento en display externo.
 - [x] M6: CI, onboarding, matriz de compatibilidad y plantillas de comunidad.
 - [x] Primera release pública: `v0.1.0-alpha01` con APK de depuración.
-- [ ] Soak de 1 hora de M3, soak de 30 minutos de Fase 0 y freeform tras reinicio.
+- [x] Validación física de M1 en el Poco X8 Pro (HyperOS 4): shell, cajón,
+      apps, cierre de tareas, URL/QR, restauración y IP dinámica (`1953a47`).
+- [x] Segunda alpha pública: `v0.1.0-alpha02` con el fix de IP dinámica en la
+      APK y el script de soak corregido.
+- [ ] Soak de 1 hora de M3 (en curso), pegado PC→móvil en HyperOS y freeform
+      tras reinicio.
 
 ## Descarga
 
-La primera alpha está en **[GitHub Releases · v0.1.0-alpha01](https://github.com/Hugo-053/Proyecto-Dex/releases/tag/v0.1.0-alpha01)**.
+La última alpha está en **[GitHub Releases · v0.1.0-alpha02](https://github.com/Hugo-053/Proyecto-Dex/releases/tag/v0.1.0-alpha02)**.
 
-- `Android-Dex-0.1.0-alpha01-debug.apk` — APK de **depuración** firmada con la clave de debug. Sirve para probar; no es una build de producción.
-- SHA-256: `4F11CE7FF5EC8E6BB7ABA1939D70A4F91BC5062BECF60E7096A2C883931ECCD2`.
+- `Android-Dex-0.1.0-alpha02-debug.apk` — APK de **depuración** firmada con la clave de debug. Sirve para probar; no es una build de producción.
+- SHA-256: `DDED6FE51AA3D0EDB96D675FBA31D50F9E1AC966066B8D784D831BA3B020A3FE`.
+- Incluye el refresco dinámico de la URL/QR al cambiar la IP por DHCP (`1953a47`) y el `versionCode` 2.
+- La release anterior `v0.1.0-alpha01` sigue disponible; su APK no incluye el fix de IP.
 - Shizuku **no** se incluye en el release: instálalo desde su [fuente oficial](https://github.com/RikkaApps/Shizuku/releases).
 
 ## Requisitos
@@ -92,7 +99,7 @@ adb shell ps -A | grep shizuku_server
 
 ### 1. Arrancar el escritorio remoto
 
-1. Instala `Android-Dex-0.1.0-alpha01-debug.apk` en el móvil.
+1. Instala `Android-Dex-0.1.0-alpha02-debug.apk` en el móvil.
 2. Abre **Android-Dex** y pulsa **Conceder permiso** en la tarjeta **Shizuku**; acepta el diálogo. La tarjeta debe quedar en **Listo**.
 3. En **Escritorio remoto** elige la resolución (1920×1080 por defecto) y el puerto (8765). Pulsa **Iniciar escritorio**.
 4. Espera a que la tarjeta pase a **Activo**. Muestra la URL de emparejamiento, el PIN, el display virtual y el estado del receptor.
@@ -127,6 +134,8 @@ La sesión está pensada para sobrevivir a cambiar de pestaña, poner la app en 
 | Síntoma | Qué comprobar |
 | --- | --- |
 | El navegador no carga la URL | Usa la IP de **Wi-Fi** del móvil, no la de datos móviles; comprueba que ambos están en la misma red y que no hay aislamiento de clientes. Prueba `https://<ip>:8765/health` (debe responder `ok`). |
+| La URL o el QR no coinciden con la IP actual | Si cambió la IP por DHCP, la app refresca la URL y el QR al pulsar **Actualizar** y cada 5 s mientras la sesión está activa. Si aun así falla, comprueba que el móvil sigue en la misma Wi-Fi y abre la URL nueva. |
+| El portapapeles no pega en el móvil | En HyperOS, **Pegar en el móvil** / `Ctrl+V` puede mostrar «Pegado en el móvil» sin insertar el texto y dejar el portapapeles vacío; el ida y vuelta `set`/`get` y **Copiar del móvil** sí funcionan. Pendiente de corregir. |
 | Aviso de certificado | Es esperado: certificado autofirmado. Avanzado → Continuar. |
 | `401` / diálogo de PIN | PIN incorrecto o sesión reiniciada; copia la URL actual desde la app. |
 | `409` | Ya hay otro receptor; cierra la otra pestaña. |
@@ -434,12 +443,12 @@ El proyecto no se cancela si falla 2, 3, 4 o 5: cambia el alcance del MVP. El ú
 
 | Hito | Contenido | Criterio de salida |
 | --- | --- | --- |
-| **M1 — Shell** | Escritorio Compose, wallpaper, dock, app drawer, búsqueda, ajustes, lanzamiento en display | **Implementado (M1.0–M1.2); pendiente validar en dispositivo** |
+| **M1 — Shell** | Escritorio Compose, wallpaper, dock, app drawer, búsqueda, ajustes, lanzamiento en display | **Validado en Poco X8 Pro y emulador API 37** |
 | **M2 — Ventanas** | Controlador shell, cierre/listado de tareas, resize best-effort y fallback a pantalla completa | Freeform estable o fallback documentado |
 | **M3 — Streaming** | WebSocket/WebCodecs validado, pairing PIN + QR, reconexión, RTT, estadísticas, portapapeles y calidad adaptativa | Sesión de 1 hora estable en LAN |
 | **M4 — Espejo** | MediaProjection, consentimiento nativo, FGS y receptor compartido | Funciona en un móvil sin Shizuku para visualizar |
 | **M5 — Cableado** | Detección de display físico y lanzamiento del shell en pantalla externa | Un dispositivo externo validado por la comunidad |
-| **M6 — Release** | CI, onboarding, matriz, plantillas y revisión de licencias | `v0.1.0-alpha01` publicada (APK debug); marca, firma y F-Droid pendientes |
+| **M6 — Release** | CI, onboarding, matriz, plantillas y revisión de licencias | `v0.1.0-alpha02` publicada (APK debug); marca, firma y F-Droid pendientes |
 
 ---
 
@@ -473,16 +482,18 @@ El proyecto no se cancela si falla 2, 3, 4 o 5: cambia el alcance del MVP. El ú
 
 ## 10. Próximos pasos
 
-1. Conceder el permiso de Shizuku en el Poco e iniciar el escritorio remoto.
-2. Confirmar que la URL y el QR usan la IP de Wi-Fi (`wlan0`), no la de datos
-   móviles, y abrir el receptor desde el PC.
-3. Repetir el soak de 30 minutos con el servicio en primer plano y sin adb.
-4. Ejecutar el soak de 1 hora de M3 con `tools/soak-stream.ps1` y
-   `-ClipboardSmoke`; validar también el portapapeles a mano en Chrome y Edge.
-5. Reiniciar el móvil con los flags de freeform ya escritos y validar ventanas.
-6. Medir latencia con el móvil desbloqueado y completar la matriz de apps.
-7. Con esos datos, decidir el alcance de M2: freeform real o fallback de apps a
-   pantalla completa con selector de tareas.
+1. Cerrar el soak de 1 hora de M3 (`tools/soak-stream.ps1 -ClipboardSmoke
+   -Serial ...`) y revisar el log: fps, bitrate, RTT, memoria y reconexiones.
+2. Diagnosticar y corregir el pegado del portapapeles (`paste=true`) en
+   HyperOS; después repetir la prueba manual en Chrome y Edge.
+3. Matar el helper con la sesión activa y comprobar que el watchdog lo relanza
+   con el mismo PIN/display y que el receptor reconecta sin pedir PIN.
+4. Reiniciar el Poco con los flags de freeform ya escritos, volver a arrancar
+   Shizuku y validar M2 (ventanas, mover, redimensionar, cerrar).
+5. Completar la matriz de apps, medir consumo con la pantalla apagada y cubrir
+   M4 (MediaProjection sin Shizuku) y M5 (display físico) en hardware real.
+6. Decidir si se publica una nueva alpha con los fixes posteriores a
+   `v0.1.0-alpha02` y planificar firma de producción y marca pública.
 
 ---
 

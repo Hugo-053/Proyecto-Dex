@@ -1,7 +1,9 @@
 # Estado y fases de Android-Dex
 
 > **Documento vivo.** Última actualización: **2026-12-16**.
-> Base: `bcc206b` (selección de IP de Wi-Fi) y release `v0.1.0-alpha01`.
+> Base: `1953a47` (refresco dinámico de IP y fix del soak) y release
+> `v0.1.0-alpha02` (APK de depuración que incluye `1953a47`); la primera
+> release `v0.1.0-alpha01` quedó como histórica sin el fix de IP.
 > Este documento es el punto de entrada para retomar el proyecto: qué está
 > hecho, qué falta, qué está bloqueado y cuál es el siguiente paso.
 >
@@ -24,23 +26,26 @@ la sirve por HTTPS/WSS a un navegador, que la decodifica con WebCodecs y
 devuelve ratón, rueda, teclado y texto. El PIN de sesión protege el WebSocket y
 el display sobrevive a la desconexión del receptor.
 
-M1 está implementado y compila: servicio en primer plano, singleton de sesión,
-persistencia/restauración, shell Compose dentro del display virtual (fondo,
-reloj, barra de tareas, apps fijadas, cajón con buscador) y botones
-**Inicio**/**Apps** en el receptor. La validación en el dispositivo sigue
-pendiente de la sesión completa: el Poco ya está conectado por adb, ambas apps
-se reinstalaron limpias el 2026-12-16 y Shizuku corre como servidor, pero falta
-conceder el permiso e iniciar el escritorio. El soak formal de 30 minutos no se
-ha repetido con el servicio.
+M1 está implementado, compila y **se ha validado en el Poco X8 Pro**
+(HyperOS 4 / Android 17): servicio en primer plano, singleton, restauración
+con el mismo PIN, shell Compose dentro del display virtual (barra, apps
+fijadas, cajón con 146 apps y buscador), lanzamiento de Ajustes y Calculadora
+en el display virtual, cierre de tareas con la «×», y URL/QR que siguen a la
+IP de Wi-Fi tras un cambio DHCP (fix `1953a47`). El soak de 1 hora de M3 está
+**en curso**; el smoke de portapapeles del soak (escribir y leer) pasó en el
+Poco con 29 caracteres, pero el pegado con `Ctrl+V` desde el navegador falló
+en la prueba manual (pendiente de diagnóstico). El soak formal de 30 minutos
+de la Fase 0 sigue pendiente de repetirse, aunque el soak de 1 hora de M3 lo
+cubre si termina completo.
 
 | Pregunta | Respuesta corta |
 | --- | --- |
 | ¿Funciona sin root? | Sí, con Shizuku/wireless ADB. |
-| ¿Funciona sin tocar el móvil una vez arrancado? | Implementado en M1; pendiente de probarlo en el Poco. |
-| ¿Hay streaming estable? | Validado en sesiones cortas y en ~11 min de soak; el soak formal de 30 min sigue pendiente. |
+| ¿Funciona sin tocar el móvil una vez arrancado? | Sí en el Poco: la sesión y el escritorio siguen vivos con la app en segundo plano; el helper lo mantiene el servicio en primer plano. |
+| ¿Hay streaming estable? | Validado en emulador, en sesiones cortas y en el arranque del soak de 1 h; el cierre depende de que el soak de 1 h termine completo. |
 | ¿Hay ventanas reales? | Hay controlador y fallback; freeform está pendiente de reinicio y validación. |
-| ¿Cuál es el siguiente hito? | Validar M1–M5 en dispositivo y repetir el soak. |
-| ¿Qué bloquea ahora? | Falta conceder el permiso de Shizuku e iniciar la sesión; freeform necesita reinicio y el soak requiere una sesión estable. |
+| ¿Cuál es el siguiente hito? | Cerrar el soak de 1 h, diagnosticar el pegado del portapapeles y validar freeform tras reiniciar. |
+| ¿Qué bloquea ahora? | Nada para el soak; freeform necesita reinicio y el pegado PC→móvil está en diagnóstico. |
 
 ---
 
@@ -69,38 +74,47 @@ ha repetido con el servicio.
 | Display virtual 1080p | ✅ | Crear, redimensionar, capturar y liberar. |
 | Lanzar apps en el display | ✅ | `am start --display <id>` desde el helper. |
 | Entrada remota | ✅ | TAP, SWIPE, KEY y TEXT; validado navegando en Chrome. |
-| Streaming HTTPS/WSS + WebCodecs | ✅ | H.264, 1080p, ~39 fps con movimiento, ~3,5 Mbps. |
-| PIN de sesión | ✅ | 6 dígitos aleatorios; sin PIN o PIN erróneo → 401. |
+| Streaming HTTPS/WSS + WebCodecs | ✅ | H.264, 1080p; en el Poco el soak mide ~83–84 fps y ~1–2 Mbps con una app animada en el display virtual. |
+| PIN de sesión | ✅ | 6 dígitos aleatorios; sin PIN o PIN erróneo → 401; persistido entre reinicios. |
 | Reconexión con GOP cacheado | ✅ | El display y el encoder siguen vivos; el receptor repinta al conectar. |
-| Soak formal de 30 min | ⛔ | Intento invalidado por pérdida de adb a los ~11 min; repetir con el servicio en primer plano ya implementado. |
+| Soak formal de 30 min | 🟡 | Sustituido por el soak de M3 de 60 min con el servicio en primer plano; en curso en el Poco. |
 | Freeform real | ⛔ | Flags escritos, pero requieren reinicio; `am task resize` aún no funciona. |
-| Matriz completa de apps | ⬜ | Solo Chrome y Ajustes validados; el resto pendiente. |
-| Servicio de sesión (M1.0) | 🟡 | `DexSessionService` en primer plano + `DexSessionManager` con watchdog y restauración persistente; compila, pendiente de probar en el Poco. |
-| Shell de escritorio (M1.1) | 🟡 | Fondo, reloj, barra de tareas, cajón con buscador, iconos y fijadas; compila, pendiente de validación visual. |
-| Integración del receptor (M1.2) | 🟡 | Botones Inicio/Apps y atajos Alt+Inicio / Alt+A; pendiente de probar con vídeo real. |
+| Matriz completa de apps | 🟡 | Chrome, Ajustes, Calculadora y más apps validadas; falta ampliar la matriz. |
+| Servicio de sesión (M1.0) | ✅ | Validado en el Poco: servicio en primer plano, helper `shell`, restauración tras `install -r` con el mismo PIN y display 9, y supervivencia al bloqueo de pantalla. |
+| Shell de escritorio (M1.1) | ✅ | Validado en el Poco: shell, 5 fijadas, cajón con 146 apps, búsqueda `calc` → Calculadora, Ajustes, cierre de tarea e **Inicio**. |
+| Integración del receptor (M1.2) | 🟡 | Inicio/Apps, atajos Alt+Inicio / Alt+A y chips de tareas validados en Edge headless contra el Poco; pegado `Ctrl+V` del portapapeles pendiente de corregir. |
 | Ajustes de resolución y puerto | 🟡 | Presets 1920×1080, 1600×900 y 1280×720 + puerto editable en la pestaña Escritorio. |
 | Ventanas (M2) | 🟡 | Controlador shell y fallback implementados; freeform real pendiente de reinicio/ROM. |
-| Streaming endurecido (M3) | 🟡 | RTT, estadísticas completas, bitrate adaptativo, emparejamiento con QR, portapapeles remoto y script de soak; falta la sesión real de 1 h. |
+| Streaming endurecido (M3) | 🟡 | RTT, estadísticas completas, bitrate adaptativo, emparejamiento con QR, portapapeles `set/get` y script de soak; soak de 1 h en curso. |
+| Portapapeles remoto | 🟡 | `set`/`get` OK en el Poco (smoke de 29 caracteres); `paste=true` no insertó el texto en el buscador y el portapapeles quedó vacío al leerlo (en diagnóstico). |
 | Espejo con MediaProjection (M4) | 🟡 | Servicio FGS y consentimiento nativo implementados; falta validar en dispositivos. |
 | Displays físicos (M5) | 🟡 | Detección y lanzamiento en display externo implementados; matriz física pendiente. |
-| Release pública (M6) | 🟡 | `v0.1.0-alpha01` publicada con APK de depuración; falta marca, firma y F-Droid. |
+| Release pública (M6) | 🟡 | `v0.1.0-alpha02` publicada con APK de depuración que incluye `1953a47`; falta marca, firma y F-Droid. |
 | Selección de IP de emparejamiento | ✅ | `DexNetwork` prioriza Wi-Fi/Ethernet/USB y deja los datos móviles al final; 5 tests y commit `bcc206b`. |
+| Refresco dinámico de IP | ✅ | `DesktopScreen` recarga las IPv4 al actualizar y cada 5 s con la sesión activa; validado con Wi-Fi off/on (`192.168.1.142` → `.133`) y QR decodificado; commit `1953a47`. |
 
 ### 3.2 Estado de Git
 
-- Rama: `master`, al día con `origin/master` tras publicar `v0.1.0-alpha01`.
-- Base: `c2634ab` (`Creamos la primera version de Android-Dex,`); el trabajo de
-  M1–M6 y el cierre de M3 queda en el commit más reciente de `master`.
-- Los hashes `668a370` y `f51b278` citados en la documentación anterior no
-  existen en este repositorio: el historial se compactó en `c2634ab`.
+- Rama: `master`; `1953a47` (refresco dinámico de IP + fix del soak) y la
+  release `v0.1.0-alpha02` se subieron juntos con la actualización de
+  documentación.
+- Base: `c2634ab` (`Creamos la primera version de Android-Dex,`); el historial
+  anterior se compactó en ese commit.
 - Remoto: `origin` → https://github.com/Hugo-053/Proyecto-Dex.git.
 - El fix de selección de IP está en `bcc206b`; la release
-  `v0.1.0-alpha01` incluye ese commit.
-- `:app:assembleDebug`, `:app:lintDebug` y `:core:system:test` verificados en
-  esta sesión (incluye los 5 tests de `DexNetwork`). El Poco ya está conectado
-  y el soak de 1 h queda pendiente.
-- APK publicada: `Android-Dex-0.1.0-alpha01-debug.apk`, 50.593.415 bytes,
-  SHA-256 `4F11CE7FF5EC8E6BB7ABA1939D70A4F91BC5062BECF60E7096A2C883931ECCD2`.
+  `v0.1.0-alpha01` (tag en `f31dced`) incluye ese commit pero **no** `1953a47`.
+- `:app:assembleDebug`, `:app:lintDebug` y `test` verificados en esta sesión
+  (incluye los 5 tests de `DexNetwork`).
+- APK publicada en `v0.1.0-alpha02`: `Android-Dex-0.1.0-alpha02-debug.apk`,
+  37.611.843 bytes, `versionCode` 2, SHA-256
+  `DDED6FE51AA3D0EDB96D675FBA31D50F9E1AC966066B8D784D831BA3B020A3FE`.
+  Incluye `1953a47` (URL/QR dinámicos) y el fix de `tools/soak-stream.ps1`.
+  La APK instalada en el Poco durante el soak sigue siendo la build local de
+  `1953a47` con `versionName` `0.1.0-alpha01`; se reinstalará alpha02 al
+  terminar el soak.
+- APK histórica de `v0.1.0-alpha01`: `Android-Dex-0.1.0-alpha01-debug.apk`,
+  50.593.415 bytes, SHA-256
+  `4F11CE7FF5EC8E6BB7ABA1939D70A4F91BC5062BECF60E7096A2C883931ECCD2`.
 
 ### 3.3 Dispositivo y red
 
@@ -109,20 +123,32 @@ ha repetido con el servicio.
 | Modelo | Poco X8 Pro (`2511FPC34G`, `klee_eea`), 8/256 GB |
 | ROM | HyperOS `OS4.0.8.0.XPJEUXM`, Android 17 / API 37, `arm64-v8a` |
 | Root | No |
-| Shizuku | 13.6.0, `shizuku_server` activo (PID 12265); permiso de Android-Dex pendiente de conceder. |
-| IP del móvil | `192.168.1.133` (`wlan0`); los datos móviles (`ccmni1`, `10.18.179.135`) se descartan para el emparejamiento. |
+| Shizuku | 13.6.0, `shizuku_server` activo (PID 12734 en la validación); permiso de Android-Dex concedido con «Permitir siempre». |
+| IP del móvil | DHCP cambió durante la prueba: `192.168.1.146` → `.142` → `.133` (`wlan0`, tras apagar y encender Wi-Fi); la app refresca URL y QR sola. Los datos móviles (`ccmni1`, `10.18.179.135`) se descartan para el emparejamiento. |
 | IP del portátil | `192.168.1.135` |
 | Red | LAN doméstica, Wi-Fi 5/6 GHz; ICMP al móvil filtrado, TCP 8765 OK |
-| adb ahora mismo | ✅ Poco `JZBIHAAQRWMFAMMJ` (`device`) y `emulator-5554` conectados. |
-| Apps instaladas | Android-Dex `0.1.0-alpha01` y Shizuku `13.6.0`, `firstInstallTime` 2026-12-16 01:30 (reinstalación limpia). |
+| adb | ✅ Poco `JZBIHAAQRWMFAMMJ` (`device`) conectado durante la validación. |
+| Apps instaladas | Android-Dex build local de `1953a47` (soak en curso; alpha02 publicada pendiente de instalar al terminar) y Shizuku `13.6.0`, `firstInstallTime` 2026-12-16 01:30 (reinstalación limpia). |
+| Sesión remota | Display virtual 9 (1920×1080), `DexSessionService` en primer plano; tras `install -r` de la build corregida se restauró sola con el mismo PIN. |
 
 ### 3.4 Corrección de la IP de emparejamiento
 
 La app mostraba `10.18.179.135` (`ccmni1`, datos móviles) porque `DexNetwork`
 ordenaba las IPv4 por nombre. El 2026-12-16 se cambió la prioridad a
 Wi-Fi/Ethernet/USB y se dejaron los datos móviles al final (`bcc206b`), con 5
-tests en `:core:system:test`. La URL debe usar `192.168.1.133` (`wlan0`).
-Pendiente: confirmar URL y QR en pantalla tras conceder el permiso de Shizuku.
+tests en `:core:system:test`. En el Poco, la tarjeta muestra la IP de Wi-Fi
+(`wlan0`), no la de datos móviles.
+
+### 3.5 Corrección de la IP obsoleta tras DHCP
+
+`DesktopScreen` cacheaba `localAddresses` con `remember { ... }`, así que la
+URL y el QR quedaban fijados a la IP inicial aunque cambiase por DHCP. En
+`1953a47` pasa a estado mutable: se recarga al pulsar **Actualizar** y cada 5 s
+mientras hay sesión activa (`ADDRESS_POLL_MS = 5_000L`), sin añadir permisos.
+Validado en el Poco apagando y encendiendo Wi-Fi (`192.168.1.142` →
+`192.168.1.133`): la URL y el QR se actualizaron solos con la sesión y el PIN
+intactos; el QR nuevo se decodificó con jsQR como
+`https://192.168.1.133:8765/#…`.
 
 ---
 
@@ -206,9 +232,11 @@ JSON de entrada → DexInputInjector → InputManagerGlobal
 **Entregables:** APK de debug, `docs/fase-0-informe.md`, receptor web,
 helper y scripts de prueba.
 
-### 4.3 M1 — Shell de escritorio (implementado, pendiente de validación)
+### 4.3 M1 — Shell de escritorio (validado en emulador y Poco)
 
-**Estado: 🟡 el código está completo y compila; falta probarlo en el Poco.**
+**Estado: ✅ M1.0–M1.2 implementados y validados en emulador API 37 y en el
+Poco X8 Pro (HyperOS 4).** Quedan pendientes el pegado `Ctrl+V` del
+portapapeles (M3) y el cierre del soak de 1 h.
 
 **Objetivo de usuario:** abrir la URL en el PC y ver un escritorio con fondo,
 barra de tareas, botón Inicio y todas las apps instaladas; lanzarlas desde ahí
@@ -297,16 +325,33 @@ contenido está en el display (aparece al abrir una app o el cajón), pero no se
 emite un frame nuevo hasta que cambia la UI. Pendiente de forzar un refresco al
 conectar; no bloquea el uso.
 
+**Validado en el Poco X8 Pro (HyperOS 4, 2026-12-16):**
+
+- APK de depuración instalada; permiso de Shizuku concedido con «Permitir
+  siempre»; helper con uid shell; `DexSessionService` en primer plano.
+- Sesión remota en display 9 (1920×1080), `/health` 200 en
+  `https://192.168.1.133:8765/health`; URL y QR coinciden y el QR se decodificó
+  con jsQR.
+- Shell Compose con fondo, reloj, 5 fijadas y barra de tareas; cajón con 146
+  apps; búsqueda con teclado remoto (`calc` → Calculadora) y **Ajustes** abierto
+  en el display virtual (no en el móvil).
+- Chip de tarea: Calculadora abierta en el display virtual y cerrada con la
+  «×» (desaparece de `dumpsys`); **Inicio** devuelve el shell al frente.
+- Al apagar y encender Wi-Fi la IP DHCP pasó de `.142` a `.133`: la URL y el QR
+  se refrescaron solos sin reiniciar la sesión; QR nuevo decodificado.
+- Restauración: tras `adb install -r` de la build con el fix de IP el proceso
+  se reinició y la sesión se restauró sola con el mismo PIN en display 9;
+  `/health` 200. La sesión sobrevivió al bloqueo de pantalla (keyguard) con los
+  procesos vivos y el servidor respondiendo.
+- Portapapeles: `set` + `get` por WebSocket OK (smoke del soak, ida y vuelta de
+  29 caracteres). El pegado con `paste=true` desde Edge no insertó el texto en
+  el buscador y `get` respondió vacío ~2 s después; en diagnóstico.
+
 **Pendiente en dispositivo físico (M1.3):**
 
-- Repetir la validación visual y de lanzamiento de apps en el Poco X8 Pro con
-  HyperOS 4.
-- Verificar que **Inicio** devuelve el shell al frente y que **Apps** abre el
-  cajón en HyperOS.
-- Cambiar de pestaña, poner la app en segundo plano y recrear la Activity sin
-  perder el stream.
-- Repetir el soak de 30 minutos con el servicio en primer plano.
-- Probar el comportamiento tras matar el proceso en HyperOS.
+- Probar el comportamiento tras matar el helper (watchdog de 5 s) y recrear la
+  Activity; el reinicio por `install -r` ya restauró la sesión.
+- Medir consumo de batería y comportamiento prolongado con la pantalla apagada.
 
 ### 4.4 Commits y trabajo local
 
@@ -317,6 +362,8 @@ conectar; no bloquea el uso.
 | `95ec97d` | Fase 0: escritorio remoto por WSS con WebCodecs y PIN. |
 | `668a370` | Fase 0: cierre de concurrencia (`sendLock`, snapshot del GOP) y documentación. |
 | `f51b278` | M1: sesión persistente y shell de escritorio. |
+| `bcc206b` | Elegir la IP de Wi-Fi al emparejar (`DexNetwork`, 5 tests). |
+| `1953a47` | Refrescar la IP/QR cada 5 s con la sesión activa y corregir el `VoidTaskResult` de `tools/soak-stream.ps1`. |
 
 **Cambios principales de M1:**
 
@@ -334,10 +381,11 @@ conectar; no bloquea el uso.
 
 ## 5. Fases pendientes
 
-### 5.1 M1 — Shell de escritorio (validado en emulador; validación física pendiente)
+### 5.1 M1 — Shell de escritorio (validado en emulador y Poco)
 
-**Estado: 🟡 M1.0–M1.2 implementados; shell, apps, cajón y restauración del PIN
-validados visualmente en emulador API 37. M1.3 sigue bloqueado por el Poco.**
+**Estado: ✅ M1.0–M1.2 implementados y validados en emulador API 37 y en el
+Poco X8 Pro (HyperOS 4). M1.3: validación física completada; el soak de 1 h de
+M3 está en curso y el pegado del portapapeles sigue en diagnóstico.**
 
 **Objetivo de usuario:** abrir la URL en el PC y ver un escritorio con fondo,
 barra de tareas, botón Inicio y todas las apps instaladas; lanzarlas desde ahí
@@ -370,8 +418,10 @@ sin tocar el móvil.
       y el display cuando Android recrea el servicio.
 
 **Criterio de salida:** cambiar de pestaña, bloquear/desbloquear la app o
-recrear la Activity no detiene el display ni el stream. **Implementado;
-pendiente de probar.**
+recrear la Activity no detiene el display ni el stream. **Implementado y
+validado en el Poco:** la sesión sobrevivió al bloqueo de pantalla y se
+restauró sola tras `install -r` con el mismo PIN; el watchdog tras matar el
+helper se probará al cerrar el soak.
 
 #### M1.1 — UI del escritorio dentro del display virtual
 
@@ -389,8 +439,8 @@ pendiente de probar.**
 - [x] Manejo de errores visible (app no instalada, display no disponible).
 
 **Criterio de salida:** desde el navegador se puede abrir una app y volver al
-escritorio sin tocar el móvil. **Implementado; validado visualmente en emulador
-API 37. Pendiente en el Poco.**
+escritorio sin tocar el móvil. **Implementado; validado en emulador API 37 y
+en el Poco.**
 
 #### M1.2 — Integración con el receptor
 
@@ -411,10 +461,16 @@ API 37. Pendiente en el Poco.**
 - [x] Verificar que una app lanzada desde el escritorio aparece en el display
       virtual y no en el móvil.
 - [x] Reiniciar app y helper y comprobar que el PIN persistido se conserva.
-- [ ] Repetir M1 de punta a punta en el Poco X8 Pro con HyperOS 4.
-- [ ] Repetir el soak de 30 min con el servicio en primer plano y sin adb.
-- [ ] Medir fps, bitrate, RTT, reconexiones y consumo.
-- [ ] Probar con el móvil bloqueado y con la app en segundo plano.
+- [x] Repetir M1 de punta a punta en el Poco X8 Pro con HyperOS 4: shell,
+      cajón con 146 apps, Ajustes, Calculadora, búsqueda remota, cierre con
+      «×», **Inicio**, URL/QR y refresco tras cambio DHCP.
+- [ ] Repetir el soak de 30 min con el servicio en primer plano y sin adb
+      (lo cubre el soak de M3 de 60 min en curso).
+- [ ] Medir fps, bitrate, RTT, reconexiones y consumo (métricas de red en el
+      log del soak; consumo de batería pendiente).
+- [x] Probar con el móvil bloqueado y con la app en segundo plano: la sesión
+      siguió viva (`/health` 200 y procesos activos); falta medir consumo
+      prolongado con la pantalla apagada.
 
 **Riesgos de M1:**
 
@@ -446,7 +502,9 @@ reiniciar la sesión.
 ### 5.3 M3 — Streaming endurecido
 
 **Estado: 🟡 métricas, RTT, reconexión, bitrate adaptativo, emparejamiento y
-portapapeles implementados; script de soak listo; falta la sesión real de 1 h.**
+portapapeles implementados; soak de 1 h en curso en el Poco. El smoke de
+portapapeles (`set`+`get`) pasa; el pegado con `Ctrl+V` (`paste=true`) falló en
+HyperOS y queda en diagnóstico.**
 
 - [x] Decidir WebRTC: se mantiene WebSocket/WebCodecs en M3. No hay datos de
       congestión, NAT ni requisito de audio que justifiquen la reescritura.
@@ -459,9 +517,12 @@ portapapeles implementados; script de soak listo; falta la sesión real de 1 h.*
 - [x] Estadísticas de sesión, fps, bitrate medido, RTT, uptime y reconexiones en
       el receptor y en la tarjeta de la app (comando `STREAM_STATS`).
 - [x] Portapapeles remoto: `Ctrl+C` trae el texto del móvil, `Ctrl+V` lo envía y
-      lo pega; botones explícitos como alternativas.
-- [ ] Sesión de 1 hora estable en LAN con `tools/soak-stream.ps1`; el script
-      está listo, pero requiere el Poco conectado y Shizuku activo.
+      lo pega; botones explícitos como alternativas. En el Poco pasó el smoke
+      `set`/`get` (29 caracteres); el pegado `paste=true` falló (ver deuda #15).
+- [ ] Corregir el pegado PC→móvil en HyperOS (`paste=true`): no inserta texto en
+      el buscador del shell y el portapapeles queda vacío al leerlo después.
+- [ ] Sesión de 1 hora estable en LAN con `tools/soak-stream.ps1`; en curso en
+      el Poco con `-ClipboardSmoke` y `-Serial` (ver §5.3.1 cuando termine).
 
 **Criterio de salida:** sesión de 1 hora estable, con reconexión y calidad
 adaptativa.
@@ -493,13 +554,17 @@ navegador; con Shizuku, además se controla.
 
 ### 5.6 M6 — Release pública
 
-**Estado: 🟡 `v0.1.0-alpha01` publicada con APK de depuración; firma de producción, marca y F-Droid pendientes.**
+**Estado: 🟡 `v0.1.0-alpha02` publicada con APK de depuración; firma de producción, marca y F-Droid pendientes.**
 
 - [ ] Elegir marca pública (evitar “Android” y “DeX”).
 - [x] CI: build, lint, tests y artefactos.
 - [x] Primera release en GitHub: `v0.1.0-alpha01` con
       `Android-Dex-0.1.0-alpha01-debug.apk` (SHA-256
       `4F11CE7FF5EC8E6BB7ABA1939D70A4F91BC5062BECF60E7096A2C883931ECCD2`).
+- [x] Segunda release en GitHub: `v0.1.0-alpha02` con
+      `Android-Dex-0.1.0-alpha02-debug.apk` (`versionCode` 2, fix de IP
+      dinámica `1953a47`; SHA-256
+      `DDED6FE51AA3D0EDB96D675FBA31D50F9E1AC966066B8D784D831BA3B020A3FE`).
 - [ ] Firma de releases y publicación en F-Droid.
 - [x] Documentación de onboarding de Shizuku y solución de problemas.
 - [x] Matriz de dispositivos y apps.
@@ -514,7 +579,7 @@ navegador; con Shizuku, además se controla.
 
 | # | Problema | Impacto | Plan |
 | --- | --- | --- | --- |
-| 1 | Restauración tras process death sin validar en OEM | El servicio puede reconstruir helper y display, pero HyperOS puede limitar el reinicio | Validar START_STICKY, process death y batería en M1.3 |
+| 1 | Restauración tras `install -r` validada en el Poco; falta process death bajo presión de HyperOS | El servicio reconstruyó la sesión con el mismo PIN (display 9), pero HyperOS puede limitar reinicios en segundo plano | Validar `START_STICKY`, matar proceso y límites de batería; medir consumo |
 | 2 | El helper lanzado por adb muere al perderse adb | Soak inválido y sesión frágil en desarrollo | Usar siempre la app o un servicio en primer plano |
 | 3 | `SettingsScreen` es informativa y aún no está integrada en la navegación principal | Resolución/puerto están en la pantalla Escritorio; las fijadas se gestionan en el shell | Integrar navegación de ajustes cuando haya preferencias adicionales |
 | 4 | Iconos rasterizados a 96×96 en memoria | ~36 KB por app; con muchas apps puede crecer | Aceptable; valorar caché en disco o carga perezosa |
@@ -528,8 +593,9 @@ navegador; con Shizuku, además se controla.
 | 12 | Cobertura aún pequeña | Riesgo de regresiones | CI y parser unitario añadidos; ampliar UI/instrumentados |
 | 13 | Freeform sin validar | M2 no puede empezar | Reinicio + prueba |
 | 14 | `StreamController` sigue siendo un contrato de WebRTC futuro | No se necesita WebRTC para el transporte LAN actual | Mantener WebSocket hasta que las métricas justifiquen migrar |
-| 15 | Portapapeles remoto implementado, sin validar en HyperOS | El mecanismo con uid shell está verificado en emulador API 37; falta la sesión real | Probar set/get/paste en el Poco antes de cerrar M3 |
+| 15 | Portapapeles remoto: `set`/`get` OK en el Poco; pegado `Ctrl+V` falla en HyperOS | El smoke de 29 caracteres pasó; `paste=true` no insertó el texto en el buscador y `get` devolvió vacío ~2 s después | Diagnosticar foco/inyección/limpieza de HyperOS y corregir o añadir fallback antes de cerrar M3 |
 | 16 | Sin control de apagado/suspensión del display | La pantalla puede quedarse apagada | Backlog |
+| 17 | Sesión viva con la app en segundo plano y pantalla bloqueada, sin consumo medido | Riesgo de batería/temperatura en sesiones largas | Medir consumo y temperatura en el soak y con pantalla apagada |
 
 ---
 
@@ -587,6 +653,11 @@ navegador; con Shizuku, además se controla.
 16. **WebRTC y audio fuera de M3.** Se mantiene WebSocket/WebCodecs: no hay
     métricas que justifiquen el cambio y el audio no está en el alcance. La
     decisión se revisa cuando exista la sesión de 1 h validada en el Poco.
+17. **Refresco de IP sin permisos nuevos.** `DesktopScreen` recarga las IPv4
+    locales al actualizar y cada 5 s mientras hay sesión activa, en lugar de
+    registrar un `NetworkCallback` que exigiría `ACCESS_NETWORK_STATE`. El
+    coste es mínimo (lectura de interfaces) y la app ya sondea el estado cada
+    2 s; validado con un cambio DHCP real en el Poco (`1953a47`).
 
 ---
 
@@ -595,7 +666,8 @@ navegador; con Shizuku, además se controla.
 ### 8.1 Build e instalación
 
 ```powershell
-$env:JAVA_HOME='C:\Users\hugog\AppData\Local\Programs\Temurin21'
+# El JBR de Android Studio de este equipo trae JDK 25; Gradle exige 17+.
+$env:JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'
 .\gradlew.bat :app:assembleDebug
 ```
 
@@ -713,67 +785,46 @@ Comandos del helper (`DexHelperMain`):
 
 | Bloqueo | Qué se necesita | Para qué |
 | --- | --- | --- |
-| Validación de M1 | Desbloquear el móvil e instalar el APK | Probar shell, cajón, Inicio/Apps y persistencia |
-| Freeform | Reiniciar el Poco (los flags se leen al arrancar) | M2 y validación de ventanas |
-| Shizuku | Volver a arrancarlo tras el reinicio | Crear displays y lanzar apps |
-| adb | Reconectar USB o activar depuración inalámbrica | Instalar el APK nuevo y pruebas |
-| Soak de 30 min | Móvil desbloqueado y servicio en marcha | Cerrar formalmente la Fase 0 |
+| Freeform | Reiniciar el Poco (los flags se leen al arrancar) y volver a arrancar Shizuku | M2 y validación de ventanas |
+| Pegado PC→móvil | Diagnóstico en dispositivo tras el soak (foco, `Ctrl+V` inyectado o limpieza de HyperOS) | Cerrar el portapapeles de M3 |
 | Matriz de apps | Apps instaladas y sesión iniciada si hace falta | Validar renderizado y entrada |
+| Consumo y temperatura | Medición prolongada con pantalla apagada | Cerrar M1.3 y planificar sesiones largas |
 | Marca pública | Decisión de nombre | Publicar en F-Droid/Play |
-| Estética | Windows vs. DeX | Pulir el shell de M1 |
+| Firma de producción | Clave y política de firma | Salir del APK de depuración |
+| Estética | Windows vs. DeX | Pulir el shell |
+| Displays físicos (M5) | Hardware con DisplayPort o testers | Validar pantalla externa cableada |
 
 ---
 
 ## 10. Próxima sesión: plan concreto
 
-### Paso 0 — Recuperar el entorno
+### Hecho el 2026-12-16
 
-1. Conectar el móvil por USB o activar depuración inalámbrica.
-2. Verificar `adb devices`.
-3. Desbloquear el móvil, arrancar Shizuku y conceder permiso.
-4. Instalar el APK de M1 (`app-debug.apk`).
+1. Instalación limpia, permiso de Shizuku «Permitir siempre», sesión remota en
+   display 9 y validación física de M1 (shell, cajón de 146 apps, Ajustes,
+   Calculadora, búsqueda, cierre de tarea e Inicio).
+2. Fix de IP obsoleta (`1953a47`): validado con Wi-Fi off/on y QR decodificado.
+3. Soak de 1 h de M3 en curso con `tools/soak-stream.ps1 -ClipboardSmoke
+   -Serial JZBIHAAQRWMFAMMJ`; el smoke de portapapeles `set`/`get` pasó.
 
-### Paso 1 — Validar M1 en el dispositivo
+### Siguiente sesión
 
-1. Iniciar el escritorio desde la app y comprobar que el shell aparece al
-   conectar el receptor (no una pantalla negra).
-2. Revisar fondo, reloj, barra de tareas, iconos, cajón, buscador y fijadas.
-3. Probar **Inicio** y **Apps** desde el receptor, y los atajos `Alt+Inicio` /
-   `Alt+A`.
-4. Cambiar de pestaña, poner la app en segundo plano y recrear la Activity sin
-   perder el stream.
-5. Probar una resolución distinta y un puerto alternativo.
-
-### Paso 2 — Cerrar la Fase 0
-
-1. Repetir la reconexión con vídeo en movimiento (swipes + reconectar).
-2. Ejecutar la matriz de apps headless y guardar capturas.
-3. Repetir el soak de 30 min con el servicio en primer plano.
-4. Actualizar `docs/fase-0-informe.md` con soak, matriz y latencia.
-
-### Paso 3 — Validar M1.3 y decidir M2
-
-1. Anotar fps, bitrate, RTT, reconexiones y consumo.
-2. Reiniciar el móvil con los flags de freeform y validar ventanas.
-3. Decidir si M2 empieza con freeform o con el fallback de apps a pantalla
-   completa más selector de tareas.
-
-### Paso 4 — Cerrar M3
-
-1. Con la sesión remota en marcha y la pestaña del receptor cerrada, ejecutar
-   `tools/soak-stream.ps1` durante 60 minutos con `-Serial` y `-ClipboardSmoke`.
-2. Revisar el log: sin reconexiones inesperadas, sin crecimiento de memoria y
-   con el portapapeles en verde.
-3. Probar manualmente `Ctrl+C`/`Ctrl+V` y los botones del receptor en Chrome y
-   Edge; repetir en HyperOS con una app de terceros.
-
-### Si el móvil no se puede desbloquear ahora
-
-- El código de M1 está implementado y compila; la validación visual y el soak
-  tendrán que esperar.
-- No lanzar un soak por adb: el proceso morirá al perder la conexión.
-- Se puede seguir puliendo el shell o preparar M2 sin dispositivo, pero sin
-  validar no se debe cerrar M1.
+1. Revisar el log del soak de 1 h (fps, bitrate, RTT, memoria, reconexiones,
+   errores de adb) y anotar el resumen en §5.3.1.
+2. Diagnosticar y corregir `paste=true` en HyperOS: comprobar si el campo tiene
+   foco, si el `Ctrl+V` inyectado llega al display 9 y si el portapapeles se
+   vacía por HyperOS; añadir un fallback si hace falta.
+3. Matar el helper con la sesión activa y verificar que el watchdog lo relanza
+   en ~5 s con el mismo PIN/display y que el receptor reconecta sin pedir PIN.
+4. Reiniciar el Poco con los flags de freeform ya escritos, volver a arrancar
+   Shizuku y validar M2 (ventanas, mover, redimensionar, cerrar).
+5. Completar la matriz de apps, probar Chrome y Edge manualmente y medir consumo
+   con la pantalla apagada.
+6. Evaluar M4 (MediaProjection sin Shizuku) y M5 (display físico) en hardware
+   real y actualizar la matriz de compatibilidad.
+7. Antes de publicar: decidir si se publica una nueva alpha con los fixes
+   (`1953a47` y siguientes), revisar licencias de terceros y preparar firma de
+   producción.
 
 ---
 
@@ -781,13 +832,13 @@ Comandos del helper (`DexHelperMain`):
 
 | Fase | Criterio de salida | Estado |
 | --- | --- | --- |
-| Fase 0 | Display virtual + apps + stream + entrada validados; soak 30 min; freeform y matriz documentados | 🟡 Funcional; cierre formal pendiente |
-| M1 | Escritorio usable desde el navegador; apps lanzables sin tocar el móvil; sesión persistente | 🟡 Implementado; validación pendiente |
-| M2 | Multiventana estable con mover/redimensionar/cerrar, o fallback documentado | 🟡 Código y fallback; freeform pendiente |
-| M3 | Sesión de 1 hora estable en LAN con reconexión y calidad adaptativa | 🟡 Implementado; falta el soak de 1 h |
+| Fase 0 | Display virtual + apps + stream + entrada validados; soak 30 min; freeform y matriz documentados | 🟡 Funcional; soak de 1 h de M3 en curso; freeform y matriz pendientes |
+| M1 | Escritorio usable desde el navegador; apps lanzables sin tocar el móvil; sesión persistente | ✅ Validado en Poco X8 Pro y emulador API 37 |
+| M2 | Multiventana estable con mover/redimensionar/cerrar, o fallback documentado | 🟡 Código y fallback; freeform pendiente de reinicio |
+| M3 | Sesión de 1 hora estable en LAN con reconexión y calidad adaptativa | 🟡 Soak de 1 h en curso; pegado del portapapeles en diagnóstico |
 | M4 | Espejo universal en un móvil sin Shizuku | 🟡 Código; validación pendiente |
 | M5 | Display físico validado por la comunidad | 🟡 Código; hardware pendiente |
-| M6 | Primera release pública instalable | 🟡 CI/docs; marca y publicación pendientes |
+| M6 | Primera release pública instalable | 🟡 `v0.1.0-alpha02` publicada; marca, firma y F-Droid pendientes |
 
 ---
 
@@ -799,6 +850,8 @@ Comandos del helper (`DexHelperMain`):
 | 2026-12-13 | Cierre de Fase 0 (`668a370`) y M1 implementado (`f51b278`): servicio en primer plano, singleton, shell Compose, iconos, fijadas, resolución/puerto y receptor con Inicio/Apps. Validación en dispositivo pendiente. |
 | 2026-12-15 | Continuación autónoma: restauración tras process death, controlador de tareas con fallback, métricas/RTT/bitrate adaptativo, MediaProjection, onboarding, matriz y CI ampliada. Compilación Kotlin y tests locales verificados; APK instalado y arrancado en emulador API 37 sin crash; validación HyperOS pendiente. |
 | 2026-12-15 | Cierre de código de M3: emparejamiento con QR/copiar URL/PIN automático, portapapeles remoto (uid shell verificado en emulador API 37), `STREAM_STATS` con uptime/bitrate medido/reconexiones, estadísticas del receptor y `tools/soak-stream.ps1`. `:app:assembleDebug` y `test` en verde; soak de 1 h pendiente del Poco. |
+| 2026-12-16 | Validación física en Poco X8 Pro (HyperOS 4): instalación, permiso Shizuku, display 9, shell, cajón (146 apps), Ajustes, Calculadora, búsqueda, cierre de tarea, Inicio, restauración con el mismo PIN tras `install -r` y supervivencia al bloqueo. Fix de IP obsoleta (`1953a47`) validado con Wi-Fi off/on (`.142` → `.133`) y QR decodificado. Soak de 1 h de M3 en curso; smoke de portapapeles `set`/`get` OK; pegado `paste=true` falla en HyperOS y queda en diagnóstico. |
+| 2026-12-16 | Publicada `v0.1.0-alpha02` (APK de depuración, `versionCode` 2) con `1953a47`, fix del soak y documentación de la validación física; README actualizado. |
 
 > **Cómo mantenerlo:** al terminar cada subfase, mover las casillas
 > correspondientes, anotar el commit y actualizar la tabla de estado y el

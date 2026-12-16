@@ -5,19 +5,20 @@ No se marca como validado un comportamiento que solo se haya compilado.
 
 | Área | API 29 | API 37 / HyperOS 4 | Pixel/AOSP | Samsung/Xiaomi/Oppo | Estado |
 | --- | --- | --- | --- | --- | --- |
-| UI móvil y permisos | Pendiente | Arranque básico validado en emulador API 37; Poco pendiente | Pendiente | Pendiente | Compilado |
-| Shizuku + helper shell | Pendiente | Validado en el spike y en M1 (helper estable, sin relanzamientos) | Pendiente | Pendiente | Funcional, repetir en Poco |
-| Display virtual extendido | Pendiente | Validado en Fase 0 y M1 (display 57, 1920×1080) | Pendiente | Pendiente | Funcional |
-| Escritorio Compose remoto | Pendiente | Validado en emulador API 37 (shell, cinco fijadas, cajón y tareas); Poco pendiente | Pendiente | Pendiente | Funcional en emulador |
-| Apps a pantalla completa | Pendiente | Chrome, Ajustes y Calendar validados en displays virtuales (54/57) | Pendiente | Pendiente | Parcial |
+| UI móvil y permisos | Pendiente | Validado en Poco X8 Pro (HyperOS 4): instalación, permiso Shizuku «Permitir siempre» y sesión remota | Pendiente | Pendiente | Validado en Poco (API 37) |
+| Shizuku + helper shell | Pendiente | Validado en Poco con `DexSessionService` en primer plano; helper estable | Pendiente | Pendiente | Validado en Poco (API 37) |
+| Display virtual extendido | Pendiente | Validado en Poco (display 8 y 9, 1920×1080, 240 dpi) | Pendiente | Pendiente | Validado en Poco y emulador |
+| Escritorio Compose remoto | Pendiente | Validado en Poco: shell, 5 fijadas, cajón con 146 apps, búsqueda y tareas | Pendiente | Pendiente | Validado en Poco y emulador |
+| Apps a pantalla completa | Pendiente | Chrome, Ajustes y Calculadora validados en el display virtual del Poco; resto pendiente | Pendiente | Pendiente | Parcial |
 | Freeform real | Pendiente | Requiere reinicio y prueba | Pendiente | Pendiente | Bloqueado |
-| Tareas/cerrar/redimensionar | Pendiente | Listado, etiquetas y cierre con «×» validados; redimensionar pendiente | Pendiente | Pendiente | Funcional en emulador |
-| WebSocket + WebCodecs | Pendiente | Validado en sesiones cortas | Pendiente | Pendiente | Funcional |
-| Calidad adaptativa/RTT | Pendiente | Pendiente soak | Pendiente | Pendiente | Implementado |
-| Emparejamiento (URL, QR, PIN automático) | Pendiente | URL/PIN, reconexión automática y restauración del PIN validadas en emulador; QR pendiente en pantalla | Pendiente | Pendiente | Implementado |
-| Selección de IP de Wi-Fi | Pendiente | Fix `bcc206b` con 5 tests; URL/QR pendientes de confirmar en pantalla | Pendiente | Pendiente | Implementado |
-| Portapapeles remoto (uid shell) | Pendiente | Mecanismo set/get verificado en emulador API 37 | Pendiente | Pendiente | Implementado, validar en HyperOS |
-| Soak de 1 hora | Pendiente | Script `tools/soak-stream.ps1` listo | Pendiente | Pendiente | Pendiente de dispositivo |
+| Tareas/cerrar/redimensionar | Pendiente | Listado, etiquetas y cierre con «×» validados en Poco; redimensionar pendiente | Pendiente | Pendiente | Parcial |
+| WebSocket + WebCodecs | Pendiente | Validado en Poco con Edge headless (vídeo H.264) y soak en curso | Pendiente | Pendiente | Funcional |
+| Calidad adaptativa/RTT | Pendiente | En medición con el soak de 1 h | Pendiente | Pendiente | Implementado |
+| Emparejamiento (URL, QR, PIN automático) | Pendiente | URL/PIN y QR decodificado con jsQR validados en Poco; restauración con el mismo PIN tras `install -r` | Pendiente | Pendiente | Validado en Poco |
+| Selección de IP de Wi-Fi | Pendiente | Validado en Poco: muestra `wlan0` y descarta datos móviles | Pendiente | Pendiente | Validado en Poco |
+| Refresco de IP tras DHCP | Pendiente | Validado en Poco: Wi-Fi off/on `.142` → `.133`; URL y QR se actualizan cada 5 s | Pendiente | Pendiente | Validado en Poco (`1953a47`) |
+| Portapapeles remoto (uid shell) | Pendiente | `set`/`get` OK en Poco (smoke de 29 caracteres); pegado `paste=true` falla en HyperOS | Pendiente | Pendiente | Parcial, en diagnóstico |
+| Soak de 1 hora | Pendiente | En curso con `tools/soak-stream.ps1` | Pendiente | Pendiente | En curso |
 | MediaProjection sin Shizuku | Pendiente | Pendiente | Pendiente | Pendiente | Implementado, validar |
 | Display físico/cableado | Pendiente | El Poco no tiene DP Alt Mode | Pendiente | Pendiente | UI implementada |
 
@@ -35,15 +36,41 @@ No se marca como validado un comportamiento que solo se haya compilado.
 
 ## Reinstalación limpia en el Poco (2026-12-16)
 
-- **Estado:** Android-Dex `0.1.0-alpha01` y Shizuku `13.6.0` instalados de cero
-  a las 01:30 (`firstInstallTime` de ambos paquetes); `shizuku_server` activo.
-- **APK:** `Android-Dex-0.1.0-alpha01-debug.apk`, SHA-256
-  `4F11CE7FF5EC8E6BB7ABA1939D70A4F91BC5062BECF60E7096A2C883931ECCD2`.
-- **Red:** Wi-Fi del Poco `192.168.1.133` (`wlan0`); datos móviles
-  `10.18.179.135` (`ccmni1`) descartados por el fix de `DexNetwork`.
-- **Pendiente:** conceder el permiso de Shizuku, iniciar el escritorio y
-  confirmar la URL/QR y la conexión desde el PC. Evidencia:
-  `87-poco-reinstalado.png`.
+- **Estado:** Android-Dex build local de `1953a47` (alpha02 publicada pendiente
+  de instalar al terminar el soak) y Shizuku `13.6.0` instalados de cero a la
+  01:30 (`firstInstallTime` de ambos paquetes); `shizuku_server` activo y
+  permiso de Android-Dex concedido con «Permitir siempre».
+- **Sesión:** display virtual 9 (1920×1080), `DexSessionService` en primer
+  plano y `/health` 200 en `https://192.168.1.133:8765/health`.
+- **Red:** DHCP cambió durante la prueba (`192.168.1.146` → `.142` → `.133`);
+  los datos móviles (`10.18.179.135`, `ccmni1`) se descartan. Tras apagar y
+  encender Wi-Fi, la URL y el QR se actualizaron solos y el QR decodificó como
+  `https://192.168.1.133:8765/#…`.
+
+## Validación física en el Poco (2026-12-16)
+
+- **Probado con Edge headless vía CDP contra la sesión real:** vídeo WebCodecs
+  renderizando, cajón con 146 apps, Ajustes abierto en el display virtual,
+  búsqueda remota (`calc` → Calculadora), Calculadora abierta en el display
+  virtual (display 8) y cerrada con la «×» del chip (desaparece de `dumpsys`),
+  botón **Inicio** y shell al frente.
+- **M1:** shell Compose, cinco apps fijadas, barra de tareas, cajón y buscador
+  en el Poco; restauración de la sesión con el mismo PIN en display 9 tras
+  `adb install -r` de la build `1953a47`; la sesión sobrevivió al bloqueo de
+  pantalla con procesos y `/health` vivos.
+- **IP dinámica:** fix `1953a47`; validado con Wi-Fi off/on y QR decodificado
+  con jsQR.
+- **Portapapeles:** el smoke del soak (`set` + `get`, 29 caracteres) pasó. El
+  pegado con `paste=true` desde Edge mostró «Pegado en el móvil» pero no insertó
+  el texto en el buscador, y «Copiar del móvil» devolvió vacío ~2 s después;
+  pendiente de diagnóstico.
+- **Soak de 1 hora:** en curso con `tools/soak-stream.ps1 -ClipboardSmoke
+  -Serial JZBIHAAQRWMFAMMJ`; se anotará el resumen al terminar.
+- **Evidencia:** capturas en
+  `C:\Users\hugog\AppData\Local\Temp\opencode\androiddex-demo\`
+  (`109-poco-main-nueva.png`, `110-poco-ip-refrescada.png`,
+  `111-poco-qr-133.png`) y logs en
+  `C:\Users\hugog\AppData\Local\Temp\opencode\androiddex-soak\`.
 
 ## Última validación en emulador
 
