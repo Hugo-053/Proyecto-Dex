@@ -261,6 +261,7 @@
   let pendingText = '';
   let textTimer = null;
   let reconnectTimer = null;
+  let retryDelayMs = 1500;
   let hudTimer = null;
   let accessPin = readPin();
   let rttMs = null;
@@ -563,6 +564,45 @@
     pinError.hidden = true;
   }
 
+  function scheduleReconnect(delay) {
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(connect, delay);
+  }
+
+  function probeHealth(socket) {
+    // El helper puede estar reiniciándose (la app lo relanza tras un reinicio
+    // o una actualización). /health responde sin PIN mientras el proceso está
+    // vivo, así que un fallo de red no debe contarse como PIN incorrecto.
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2500);
+    fetch('/health', { cache: 'no-store', signal: controller.signal })
+      .then(response => {
+        clearTimeout(timeout);
+        if (ws !== socket) return;
+        if (!response.ok) throw new Error('health ' + response.status);
+        authFailures++;
+        if (authFailures >= 2) {
+          setStatus('No se pudo autenticar', 'offline');
+          showPinDialog(
+            'El PIN no es válido, la sesión cambió o ya hay otro receptor conectado. ' +
+            'Comprueba el PIN en el móvil.',
+          );
+          ws = null;
+          return;
+        }
+        setStatus('No se pudo autenticar; reintentando…', 'offline');
+        scheduleReconnect(1500);
+      })
+      .catch(() => {
+        clearTimeout(timeout);
+        if (ws !== socket) return;
+        authFailures = 0;
+        retryDelayMs = Math.min(Math.round(retryDelayMs * 1.5), 5000);
+        setStatus('Servidor no disponible · reintentando…', 'offline');
+        scheduleReconnect(retryDelayMs);
+      });
+  }
+
   function connect() {
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     if (!accessPin) {
@@ -588,6 +628,7 @@
       if (ws !== socket) return;
       wsOpened = true;
       authFailures = 0;
+      retryDelayMs = 1500;
       connected = true;
       waitingForKey = true;
       keyFrameRequested = false;
@@ -606,25 +647,14 @@
       configured = false;
       waitingForKey = true;
       if (!wsOpened) {
-        // El handshake falló: PIN incorrecto o ya hay otro receptor. No se
-        // puede leer el motivo HTTP desde WebSocket, así que tras dos fallos
-        // se pide el PIN en vez de reintentar en bucle con uno inválido.
-        authFailures++;
-        if (authFailures >= 2) {
-          setStatus('No se pudo autenticar', 'offline');
-          showPinDialog(
-            'El PIN no es válido, la sesión cambió o ya hay otro receptor conectado. ' +
-            'Comprueba el PIN en el móvil.',
-          );
-          ws = null;
-          return;
-        }
-        setStatus('No se pudo conectar; reintentando…', 'offline');
-        reconnectTimer = setTimeout(connect, 1500);
+        // El handshake falló. Antes de culpar al PIN comprobamos si el
+        // servidor sigue vivo: si está reiniciándose, se reintenta sin
+        // molestar al usuario y sin gastar intentos de autenticación.
+        probeHealth(socket);
         return;
       }
       setStatus('Desconectado · reconectando…', 'offline');
-      reconnectTimer = setTimeout(connect, 1500);
+      scheduleReconnect(1500);
     };
     socket.onerror = () => {
       if (ws === socket) setStatus('Error de conexión', 'offline');

@@ -234,14 +234,15 @@ de apps del sistema.
 
 **Validado en emulador API 37 (2026-12-16):**
 
-- Shell Compose visible en un display virtual nuevo (id 53 en la última
+- Shell Compose visible en un display virtual nuevo (id 57 en la última
   sesión): fondo, reloj, cinco apps fijadas y barra de tareas.
 - **Settings** abierto desde el escritorio y mostrado en el display virtual,
-  no en el móvil; el cajón lista 22 apps y **Inicio**/**Apps** responden.
-- El PIN persistido se conserva al reiniciar app y helper, y el receptor
-  reconecta con la misma URL.
+  no en el móvil; **Calendar** abierto desde la barra de tareas; el cajón
+  lista 22 apps y **Inicio**/**Apps** responden.
+- El PIN persistido se conserva al reiniciar app y helper; el receptor
+  reconecta solo tras 8 s de caída, sin volver a pedir credenciales.
 - La barra de tareas etiqueta las tareas por paquete; ya no muestra el uid
-  (`10236`) de la afinidad.
+  (`10236`) de la afinidad. El chip devuelve a la tarea y la «×» la cierra.
 
 **Correcciones de esta sesión de validación:**
 
@@ -266,6 +267,22 @@ de apps del sistema.
   `mDisplayId=0` de la sección siguiente y colaba el shell como tarea del
   móvil. El parser acota cada bloque con la cabecera `Display #N` y la usa
   como fuente del display.
+- `TASK_CLOSE` ejecutaba `am task remove`, que no existe en API 29–37. Ahora
+  usa `am stack remove <id>`; verificado cerrando la tarea de Settings con la
+  «×» del chip.
+- El receptor contaba como fallos de PIN los cortes de red mientras el helper
+  se reiniciaba: a los dos intentos pedía el PIN aunque la sesión siguiera
+  siendo válida. Ahora consulta `GET /health` antes de culpar al PIN y
+  reintenta con backoff mientras el servidor no está. Verificado con 8 s de
+  caída y reinicio completo de app y helper: reconectó solo al display 57 sin
+  volver a pedir credenciales. Un PIN realmente incorrecto sigue mostrando el
+  diálogo tras dos intentos.
+
+**Limitación conocida del emulador:** tras un arranque en frío, el flujo de
+vídeo puede quedarse en el GOP anterior a que el shell cargue las apps. El
+contenido está en el display (aparece al abrir una app o el cajón), pero no se
+emite un frame nuevo hasta que cambia la UI. Pendiente de forzar un refresco al
+conectar; no bloquea el uso.
 
 **Pendiente en dispositivo físico (M1.3):**
 

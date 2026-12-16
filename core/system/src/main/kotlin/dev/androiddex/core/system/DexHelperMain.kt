@@ -209,7 +209,11 @@ object DexHelperMain {
                         if (taskId == null || taskId <= 0) {
                             "ERR uso: TASK_CLOSE <taskId>"
                         } else {
-                            exec("am task remove $taskId")
+                            // `am task remove` no existe en API 29–37; el
+                            // subcomando vigente para cerrar una tarea es
+                            // `am stack remove` (el id de una tarea raíz
+                            // coincide con el de su stack).
+                            exec("am stack remove $taskId")
                         }
                     }
 
