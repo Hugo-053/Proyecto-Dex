@@ -9,7 +9,7 @@ No se marca como validado un comportamiento que solo se haya compilado.
 | Shizuku + helper shell | Pendiente | Validado en el spike y en M1 (helper estable, sin relanzamientos) | Pendiente | Pendiente | Funcional, repetir en Poco |
 | Display virtual extendido | Pendiente | Validado en Fase 0 y M1 (display 57, 1920×1080) | Pendiente | Pendiente | Funcional |
 | Escritorio Compose remoto | Pendiente | Validado en emulador API 37 (shell, cinco fijadas, cajón y tareas); Poco pendiente | Pendiente | Pendiente | Funcional en emulador |
-| Apps a pantalla completa | Pendiente | Chrome, Ajustes y Calendar validados en el display 57 | Pendiente | Pendiente | Parcial |
+| Apps a pantalla completa | Pendiente | Chrome, Ajustes y Calendar validados en displays virtuales (54/57) | Pendiente | Pendiente | Parcial |
 | Freeform real | Pendiente | Requiere reinicio y prueba | Pendiente | Pendiente | Bloqueado |
 | Tareas/cerrar/redimensionar | Pendiente | Listado, etiquetas y cierre con «×» validados; redimensionar pendiente | Pendiente | Pendiente | Funcional en emulador |
 | WebSocket + WebCodecs | Pendiente | Validado en sesiones cortas | Pendiente | Pendiente | Funcional |
@@ -37,9 +37,10 @@ No se marca como validado un comportamiento que solo se haya compilado.
 - **Fecha:** 2026-12-16.
 - **Entorno:** emulador `emulator-5554`, API 37 x86_64, Shizuku 13.6.0 como
   `shell`, APK debug.
-- **Probado:** display virtual 57 (1920×1080), shell Compose con cinco apps
-  fijadas, cajón con 22 apps, búsqueda «set», Settings abierto desde las
-  fijadas y Calendar desde la barra de tareas, botones **Inicio**/**Apps**,
+- **Probado:** displays virtuales 1920×1080 (54 y 57 en dos tandas), shell
+  Compose con cinco apps fijadas, cajón con 22 apps, búsqueda «set», Settings
+  abierto desde las fijadas en el 54 y Calendar desde la barra de tareas en el
+  57, botones **Inicio**/**Apps**,
   chip de tarea que devuelve a Settings, cierre con la «×» (tarea eliminada),
   portapapeles remoto en ambos sentidos, PIN incorrecto (diálogo tras dos
   intentos) y PIN correcto, y reconexión automática tras 8 s con app y helper
