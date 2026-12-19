@@ -1,19 +1,19 @@
 package dev.androiddex.core.system
 
-import android.util.Base64
 import android.util.Log
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
-import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
@@ -35,6 +35,9 @@ class DexWebServer(
     private val tag: String = "AndroidDexWeb",
     private val sslContext: SSLContext? = null,
     private val pin: String? = null,
+    private val heartbeatTickMs: Long = HEARTBEAT_TICK_MS,
+    private val pingIntervalMs: Long = PING_INTERVAL_MS,
+    private val clientReadTimeoutMs: Long = CLIENT_READ_TIMEOUT_MS,
 ) {
 
     interface Listener {
@@ -85,7 +88,7 @@ class DexWebServer(
         runCatching { serverSocket?.close() }
         serverSocket = null
         acceptThread = null
-        client?.close()
+        client?.forceClose()
         client = null
     }
 
@@ -138,15 +141,30 @@ class DexWebServer(
                     )
                     return
                 }
-                if (client?.isOpen == true) {
-                    writeHttp(output, 409, "text/plain; charset=utf-8", "Ya hay un receptor conectado".toByteArray())
-                    return
+                val existing = client
+                if (existing?.isOpen == true) {
+                    // Un cliente vivo responde a los pings del servidor cada
+                    // PING_INTERVAL_MS, así que un silencio mayor que el
+                    // timeout de lectura indica una conexión muerta (cambio de
+                    // red, navegador cerrado, socket TLS bloqueado) que no
+                    // llegó a liberar el slot. En ese caso el nuevo receptor
+                    // autenticado toma el relevo en vez de quedar rechazado.
+                    if (existing.idleMs() < clientReadTimeoutMs) {
+                        writeHttp(
+                            output,
+                            409,
+                            "text/plain; charset=utf-8",
+                            "Ya hay un receptor conectado".toByteArray(),
+                        )
+                        return
+                    }
+                    Log.i(tag, "Sustituyendo receptor inactivo (${existing.idleMs()} ms sin datos)")
+                    existing.forceClose()
                 }
-                val accept = Base64.encodeToString(
+                val accept = Base64.getEncoder().encodeToString(
                     MessageDigest.getInstance("SHA-1").digest(
                         (key + WS_GUID).toByteArray(StandardCharsets.US_ASCII),
                     ),
-                    Base64.NO_WRAP,
                 )
                 val headers = buildString {
                     append("HTTP/1.1 101 Switching Protocols\r\n")
@@ -157,9 +175,21 @@ class DexWebServer(
                 }
                 output.write(headers.toByteArray(StandardCharsets.US_ASCII))
                 output.flush()
-                socket.soTimeout = 0
+                // Los clientes vivos responden a los pings del servidor cada
+                // PING_INTERVAL_MS. Si no llega nada en CLIENT_READ_TIMEOUT_MS,
+                // la conexión está muerta (cambio de red, proceso cerrado) y
+                // se libera el único slot de receptor.
+                socket.soTimeout = clientReadTimeoutMs.toInt()
 
-                val ws = WebSocketClient(socket, input, output, tag)
+                val ws = WebSocketClient(
+                    socket,
+                    input,
+                    output,
+                    tag,
+                    heartbeatTickMs,
+                    pingIntervalMs,
+                    clientReadTimeoutMs,
+                )
                 client = ws
                 listener?.onOpen(ws)
                 ws.readLoop(
@@ -255,12 +285,17 @@ class DexWebServer(
         private val input: InputStream,
         private val output: OutputStream,
         private val tag: String,
+        private val heartbeatTickMs: Long = HEARTBEAT_TICK_MS,
+        private val pingIntervalMs: Long = PING_INTERVAL_MS,
+        private val clientReadTimeoutMs: Long = CLIENT_READ_TIMEOUT_MS,
     ) {
         @Volatile var isOpen = true
             private set
 
         private val writeLock = Any()
         private val closed = AtomicBoolean(false)
+        @Volatile private var heartbeatThread: Thread? = null
+        @Volatile private var lastInboundAtNanos = System.nanoTime()
 
         fun sendText(text: String): Boolean {
             val data = text.toByteArray(StandardCharsets.UTF_8)
@@ -279,20 +314,71 @@ class DexWebServer(
             runCatching { sendFrame(0x9, ByteArray(0)) }
         }
 
+        /** Milisegundos desde el último frame recibido del receptor. */
+        fun idleMs(): Long = (System.nanoTime() - lastInboundAtNanos) / 1_000_000
+
         fun close() {
             if (!closed.compareAndSet(false, true)) return
             runCatching { sendFrame(0x8, ByteArray(0)) }
             isOpen = false
+            heartbeatThread?.interrupt()
             runCatching { socket.close() }
         }
+
+        private fun abort() {
+            if (!closed.compareAndSet(false, true)) return
+            isOpen = false
+            runCatching { socket.close() }
+        }
+
+        /**
+         * Corta la conexión sin intentar enviar el frame de cierre. Se usa
+         * cuando el socket ya está muerto: escribir en él puede bloquearse
+         * durante los reintentos TCP.
+         */
+        fun forceClose() = abort()
 
         fun readLoop(onText: (String) -> Unit, onClosed: () -> Unit) {
             var fragmentedOpcode = -1
             var fragment = ByteArrayOutputStream()
+            val pingIntervalNanos = pingIntervalMs * 1_000_000
+            val readTimeoutNanos = clientReadTimeoutMs * 1_000_000
+            val notified = AtomicBoolean(false)
+            val notifyClosed = {
+                // Cierra el slot una sola vez, tanto si lo detecta el hilo de
+                // lectura como el heartbeat (una lectura TLS bloqueada puede
+                // no desbloquearse al cerrar el socket desde otro hilo).
+                if (notified.compareAndSet(false, true)) onClosed()
+            }
+            val heartbeat = Thread({
+                var lastPingAt = System.nanoTime()
+                while (isOpen) {
+                    if (runCatching { Thread.sleep(heartbeatTickMs) }.isFailure) break
+                    if (!isOpen) break
+                    val now = System.nanoTime()
+                    if (now - lastInboundAtNanos >= readTimeoutNanos) {
+                        // Respaldo por si el SO_TIMEOUT del socket TLS no
+                        // dispara en alguna ROM: libera el slot igualmente.
+                        Log.i(tag, "Cliente WebSocket inactivo")
+                        abort()
+                        notifyClosed()
+                        break
+                    }
+                    if (now - lastPingAt >= pingIntervalNanos) {
+                        sendPing()
+                        lastPingAt = now
+                    }
+                }
+            }, "AndroidDex-Web-Ping").apply {
+                isDaemon = true
+                start()
+            }
+            heartbeatThread = heartbeat
             try {
                 while (isOpen) {
                     val first = input.read()
                     if (first < 0) break
+                    lastInboundAtNanos = System.nanoTime()
                     val second = input.read()
                     if (second < 0) break
                     val fin = first and 0x80 != 0
@@ -353,13 +439,16 @@ class DexWebServer(
                     }
                 }
             } catch (t: Throwable) {
-                if (t !is EOFException && isOpen) {
-                    Log.w(tag, "Lectura WebSocket terminó: ${t.message}")
+                when {
+                    t is EOFException -> Unit
+                    t is SocketTimeoutException -> Log.i(tag, "Cliente WebSocket inactivo")
+                    isOpen -> Log.w(tag, "Lectura WebSocket terminó: ${t.message}")
                 }
             } finally {
                 isOpen = false
+                heartbeat.interrupt()
                 runCatching { socket.close() }
-                onClosed()
+                notifyClosed()
             }
         }
 
@@ -416,5 +505,10 @@ class DexWebServer(
     companion object {
         private const val WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
         private const val MAX_PAYLOAD = 4 * 1024 * 1024
+        private const val HEARTBEAT_TICK_MS = 1_000L
+        private const val PING_INTERVAL_MS = 5_000L
+        private const val CLIENT_READ_TIMEOUT_MS = 15_000L
+        private const val PING_INTERVAL_NANOS = PING_INTERVAL_MS * 1_000_000
+        private const val CLIENT_READ_TIMEOUT_NANOS = CLIENT_READ_TIMEOUT_MS * 1_000_000
     }
 }

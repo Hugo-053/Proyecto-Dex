@@ -260,6 +260,7 @@
   let moveScheduled = false;
   let pendingText = '';
   let textTimer = null;
+  let pressedCodes = new Set();
   let reconnectTimer = null;
   let retryDelayMs = 1500;
   let hudTimer = null;
@@ -314,6 +315,21 @@
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(payload));
     }
+  }
+
+  function sendKeyEvent(action, code, key) {
+    send({
+      type: 'key',
+      action,
+      code: code || '',
+      key: typeof key === 'string' && key.length <= 8 ? key : '',
+    });
+  }
+
+  function releaseAllKeys() {
+    if (!pressedCodes.size) return;
+    pressedCodes.clear();
+    send({ type: 'key', action: 'release' });
   }
 
   function flushText() {
@@ -484,6 +500,7 @@
       await navigator.clipboard.writeText(text);
       toast('Copiado del móvil (' + text.length + ' caracteres)');
     } catch (_) {
+      releaseAllKeys();
       copyInput.value = text;
       copyDialog.hidden = false;
       copyInput.focus();
@@ -514,6 +531,7 @@
   }
 
   function openPasteDialog() {
+    releaseAllKeys();
     pasteInput.value = '';
     pasteDialog.hidden = false;
     pasteInput.focus();
@@ -550,6 +568,7 @@
   }
 
   function showPinDialog(detail) {
+    releaseAllKeys();
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     pinDetail.textContent = detail || 'Introduce el PIN que muestra Android-Dex en el móvil.';
     pinError.hidden = true;
@@ -646,6 +665,7 @@
       connected = false;
       configured = false;
       waitingForKey = true;
+      pressedCodes.clear();
       if (!wsOpened) {
         // El handshake falló. Antes de culpar al PIN comprobamos si el
         // servidor sigue vivo: si está reiniciándose, se reintenta sin
@@ -763,10 +783,25 @@
         pasteToPhone();
         return;
       }
+      // Otras combinaciones con Ctrl (A, Z, X, flechas...) se reenvían al
+      // móvil como teclado físico; el navegador no debe cerrar pestañas ni
+      // ejecutar sus propios atajos.
+    }
+    if (event.key === 'Escape' && document.fullscreenElement) return;
+
+    if (event.code) {
+      // Teclado físico: se envía la tecla física (down/up) y Android decide
+      // el carácter según su layout. La repetición la sintetiza Android
+      // mientras la tecla HID permanece pulsada.
+      event.preventDefault();
+      if (event.repeat || pressedCodes.has(event.code)) return;
+      pressedCodes.add(event.code);
+      flushText();
+      sendKeyEvent('down', event.code, event.key);
       return;
     }
+
     if (event.ctrlKey || event.altKey || event.metaKey) return;
-    if (event.key === 'Escape' && document.fullscreenElement) return;
     if (event.key.length === 1) {
       event.preventDefault();
       queueText(event.key);
@@ -778,6 +813,19 @@
       send({ type: 'key', key: event.key });
     }
   });
+
+  window.addEventListener('keyup', event => {
+    if (!event.code || !pressedCodes.has(event.code)) return;
+    event.preventDefault();
+    pressedCodes.delete(event.code);
+    sendKeyEvent('up', event.code, event.key);
+  });
+
+  window.addEventListener('blur', releaseAllKeys);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) releaseAllKeys();
+  });
+  window.addEventListener('pagehide', releaseAllKeys);
 
   function sendShellCommand(type) {
     flushText();

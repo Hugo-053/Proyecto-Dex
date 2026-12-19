@@ -56,6 +56,17 @@ class H264StreamEncoder(
     val displayId: Int
         get() = virtualDisplay?.display?.displayId ?: -1
 
+    /**
+     * `uniqueId` del display virtual (`Display.getUniqueId()`, @TestApi), que
+     * es la clave para asociar el teclado UHID al display en API 35+.
+     */
+    val displayUniqueId: String?
+        get() = runCatching {
+            virtualDisplay?.display?.let { display ->
+                display.javaClass.getMethod("getUniqueId").invoke(display) as? String
+            }
+        }.getOrNull()
+
     val activeBitrate: Int get() = currentBitrate
 
     @Synchronized

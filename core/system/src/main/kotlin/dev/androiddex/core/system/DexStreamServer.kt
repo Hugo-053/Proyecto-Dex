@@ -9,6 +9,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
@@ -53,6 +54,13 @@ class DexStreamServer(
     private val injector = DexInputInjector(tag)
     private val clipboard = SystemClipboard(baseContext, tag)
 
+    // Teclado HID virtual (UHID). Se crea cuando el encoder ya tiene display
+    // virtual con uniqueId; si no está disponible se inyectan KeyEvent.
+    private val hidLock = Any()
+    @Volatile private var hidKeyboard: DexHidKeyboard? = null
+    @Volatile private var hidUnavailable = false
+    private val fallbackMetaState = AtomicInteger(0)
+
     val scheme: String get() = if (sslContext != null) "https" else "http"
     val displayId: Int get() = encoder.displayId
     val listenPort: Int get() = port
@@ -93,6 +101,7 @@ class DexStreamServer(
     @Synchronized
     fun start(): Boolean {
         if (server.isRunning) return true
+        hidUnavailable = false
         statsStartedAt = SystemClock.elapsedRealtime()
         lastStatsAt = 0L
         lastStatsFrames = 0L
@@ -105,6 +114,7 @@ class DexStreamServer(
                 connections.incrementAndGet()
                 client.sendText(status("Preparando el display…"))
                 if (!encoderRunning.get()) startEncoder()
+                ensureHidKeyboard()
                 sendSnapshotTo(client)
                 // Aunque la caché esté vacía o el display esté quieto, el
                 // receptor debe recibir un keyframe cuanto antes.
@@ -117,8 +127,11 @@ class DexStreamServer(
 
             override fun onClose(client: DexWebServer.WebSocketClient) {
                 // El display y la codificación siguen vivos para que las apps
-                // no pierdan su estado si el receptor se reconecta.
+                // no pierdan su estado si el receptor se reconecta. Las teclas
+                // pulsadas sí se sueltan para no dejarlas "pegadas".
                 Log.i(tag, "Receptor desconectado")
+                hidKeyboard?.let { runCatching { it.releaseAll() } }
+                fallbackMetaState.set(0)
             }
         })
         if (ok) {
@@ -184,18 +197,22 @@ class DexStreamServer(
                 override fun onError(error: Throwable) {
                     Log.e(tag, "Encoder detenido por error", error)
                     server.sendText(error("El encoder falló: ${error.message}"))
+                    stopHidKeyboard()
                     encoderRunning.set(false)
                 }
             })
+            ensureHidKeyboard()
         } catch (t: Throwable) {
             Log.e(tag, "No se pudo iniciar el encoder", t)
             server.sendText(error("No se pudo iniciar el streaming: ${t.message}"))
+            stopHidKeyboard()
             encoderRunning.set(false)
         }
     }
 
     @Synchronized
     private fun stopEncoder() {
+        stopHidKeyboard()
         if (!encoderRunning.getAndSet(false)) return
         try {
             encoder.stop()
@@ -262,14 +279,7 @@ class DexStreamServer(
                 val amount = json.optDouble("dy", 0.0).toFloat()
                 injector.scroll(displayId, x, y, amount)
             }
-            "key" -> {
-                val keyCode = keyCodeOf(json.optString("key"))
-                if (keyCode != null) {
-                    injector.key(displayId, keyCode)
-                } else {
-                    Log.d(tag, "Tecla no mapeada: ${json.optString("key")}")
-                }
-            }
+            "key" -> handleKey(json, displayId)
             "text" -> {
                 val value = json.optString("text")
                 if (value.isNotEmpty()) injector.text(displayId, value)
@@ -305,9 +315,7 @@ class DexStreamServer(
                     return
                 }
                 if (clipboard.setText(text).isSuccess) {
-                    val displayId = encoder.displayId
-                    val pasted = json.optBoolean("paste", false) && displayId >= 0 &&
-                        injector.key(displayId, KeyEvent.KEYCODE_V, KeyEvent.META_CTRL_ON)
+                    val pasted = json.optBoolean("paste", false) && pasteWithKeyboard(encoder.displayId)
                     server.sendText(
                         JSONObject()
                             .put("type", "clipboard")
@@ -427,6 +435,148 @@ class DexStreamServer(
                 }
             }
         }
+    }
+
+    /**
+     * Crea el teclado UHID cuando el encoder ya tiene display virtual. Es
+     * idempotente y solo se intenta una vez si falla.
+     */
+    private fun ensureHidKeyboard() {
+        if (hidKeyboard != null || hidUnavailable) return
+        synchronized(hidLock) {
+            if (hidKeyboard != null || hidUnavailable) return
+            if (encoder.displayId < 0) return
+            val uniqueId = encoder.displayUniqueId
+            if (uniqueId.isNullOrBlank()) {
+                Log.w(tag, "El display virtual no expone uniqueId; se usará KeyEvent")
+                return
+            }
+            val keyboard = DexHidKeyboard(baseContext, uniqueId, tag)
+            if (keyboard.open()) {
+                hidKeyboard = keyboard
+            } else {
+                hidUnavailable = true
+                Log.i(tag, "Teclado HID no disponible; se usa inyección de KeyEvent")
+            }
+        }
+    }
+
+    private fun stopHidKeyboard() {
+        synchronized(hidLock) {
+            hidKeyboard?.let { keyboard ->
+                runCatching { keyboard.releaseAll() }
+                runCatching { keyboard.close() }
+            }
+            hidKeyboard = null
+        }
+        fallbackMetaState.set(0)
+    }
+
+    /**
+     * Teclado físico: el receptor manda `{type:'key', action:'down'|'up'|
+     * 'release', code:'KeyA', key:'a'}` con `KeyboardEvent.code`. Con UHID
+     * activo se reenvía tal cual al teclado virtual; si no, se traduce a
+     * `KeyEvent` (con estado de modificadores) o a texto como último recurso.
+     */
+    private fun handleKey(json: JSONObject, displayId: Int) {
+        val action = json.optString("action")
+        if (action.isEmpty()) {
+            // Compatibilidad con el mensaje antiguo {type:'key', key:'Enter'}.
+            val keyCode = keyCodeOf(json.optString("key"))
+            if (keyCode != null) {
+                injector.key(displayId, keyCode)
+            } else {
+                Log.d(tag, "Tecla no mapeada: ${json.optString("key")}")
+            }
+            return
+        }
+        val code = json.optString("code")
+        val hid = hidKeyboard
+        when (action) {
+            "release" -> {
+                hid?.releaseAll()
+                fallbackMetaState.set(0)
+            }
+
+            "down" -> {
+                val usage = HidKeyMap.usageOf(code)
+                if (hid != null) {
+                    if (usage != null) {
+                        hid.keyDown(usage)
+                    } else {
+                        typeKeyWithoutHidUsage(displayId, code, json.optString("key"))
+                    }
+                } else {
+                    fallbackKeyDown(displayId, code, json.optString("key"))
+                }
+            }
+
+            "up" -> {
+                val usage = HidKeyMap.usageOf(code)
+                if (hid != null) {
+                    if (usage != null) hid.keyUp(usage)
+                } else {
+                    fallbackKeyUp(code)
+                }
+            }
+        }
+    }
+
+    /** Teclas fuera del descriptor HID o texto de un teclado virtual. */
+    private fun typeKeyWithoutHidUsage(displayId: Int, code: String, key: String) {
+        val androidKeyCode = AndroidKeyMap.keyCodeOf(code)
+        if (androidKeyCode != null) {
+            injector.key(displayId, androidKeyCode)
+            return
+        }
+        if (isPrintableKey(key)) {
+            injector.text(displayId, key)
+        }
+    }
+
+    private fun fallbackKeyDown(displayId: Int, code: String, key: String) {
+        val meta = AndroidKeyMap.metaStateFor(code)
+        if (meta != null) {
+            fallbackMetaState.set(fallbackMetaState.get() or meta)
+            return
+        }
+        val keyCode = AndroidKeyMap.keyCodeOf(code)
+        if (keyCode != null) {
+            injector.key(displayId, keyCode, fallbackMetaState.get())
+            return
+        }
+        val blockingModifiers = fallbackMetaState.get() and
+            (KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON or KeyEvent.META_META_ON)
+        if (blockingModifiers == 0 && isPrintableKey(key)) {
+            injector.text(displayId, key)
+        }
+    }
+
+    private fun fallbackKeyUp(code: String) {
+        val meta = AndroidKeyMap.metaStateFor(code) ?: return
+        fallbackMetaState.set(fallbackMetaState.get() and meta.inv())
+    }
+
+    private fun isPrintableKey(key: String): Boolean {
+        if (key.isEmpty() || key.length > 4) return false
+        return Character.codePointCount(key, 0, key.length) == 1
+    }
+
+    /**
+     * Pega con Ctrl+V en el display. Con UHID se pulsa un Ctrl+V físico (el
+     * camino que usan los campos que solo aceptan teclado real/IME); si no,
+     * se inyecta el KeyEvent de siempre.
+     */
+    private fun pasteWithKeyboard(displayId: Int): Boolean {
+        if (displayId < 0) return false
+        val hid = hidKeyboard
+        if (hid != null) {
+            return hid.keyDown(HidKeyMap.USAGE_LEFT_CTRL) &&
+                hid.keyDown(HidKeyMap.USAGE_V) &&
+                hid.keyUp(HidKeyMap.USAGE_V) &&
+                hid.keyUp(HidKeyMap.USAGE_LEFT_CTRL)
+        }
+        return injector.key(displayId, KeyEvent.KEYCODE_V, KeyEvent.META_CTRL_ON)
     }
 
     private fun keyCodeOf(key: String): Int? {
