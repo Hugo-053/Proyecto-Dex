@@ -14,8 +14,8 @@ android {
         applicationId = "dev.androiddex.app"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 4
-        versionName = "0.1.0-alpha04"
+        versionCode = 3
+        versionName = "0.1.0-alpha03"
     }
 
     buildTypes {

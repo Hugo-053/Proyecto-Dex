@@ -8,11 +8,6 @@
 # -ClipboardSmoke escribe un texto temporal en el portapapeles del móvil y lo
 # vuelve a leer; el contenido previo del portapapeles se pierde.
 #
-# Cada tick envía `quality` con una cola simulada según el RTT (como hace el
-# receptor web): si el RTT supera 500 ms declara cola 8 (mitad de bitrate) y
-# si supera 1200 ms cola 16 (un cuarto), para que el enlace lento no acumule
-# segundos de retraso. El tick espera hasta 12 s la respuesta de stats.
-#
 # Requiere PowerShell 7+ y la app con la sesión remota ya iniciada.
 #
 # Ejemplo:
@@ -189,7 +184,6 @@ $ticks = 0
 $binaryFrames = 0L
 $binaryBytes = 0L
 $rttMs = $null
-$queueLevel = 0
 $lastStats = $null
 $adbFailures = 0
 $lastAdbCheck = [DateTime]::MinValue
@@ -245,14 +239,11 @@ while ((Get-Date) -lt $deadline) {
             $sentAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
             Send-Json $socket @{ type = "ping"; sentAt = $sentAt }
             Send-Json $socket @{ type = "stats" }
-            Send-Json $socket @{ type = "quality"; queue = $queueLevel }
+            Send-Json $socket @{ type = "quality"; queue = 0 }
 
             $gotPong = $false
             $gotStats = $false
-            # Espera amplia (hasta 12 s) para no confundir un enlace Wi-Fi
-            # congestionado con una desconexión: el WebSocket sigue abierto y
-            # el pong/stats llegan tarde. Un cierre real se detecta igualmente.
-            $waitUntil = (Get-Date).AddSeconds([Math]::Min(12, $IntervalSeconds + 7))
+            $waitUntil = (Get-Date).AddSeconds([Math]::Min(8, $IntervalSeconds + 2))
             while ((-not $gotPong -or -not $gotStats) -and (Get-Date) -lt $waitUntil) {
                 $remaining = [int][Math]::Max(500, ($waitUntil - (Get-Date)).TotalMilliseconds)
                 $message = Receive-Message -Socket $socket -TimeoutMs $remaining
@@ -288,19 +279,8 @@ while ((Get-Date) -lt $deadline) {
             }
             $uptime = if ($null -ne $lastStats.uptimeSeconds) { $lastStats.uptimeSeconds } else { 0 }
             $connections = if ($null -ne $lastStats.connections) { $lastStats.connections } else { 0 }
-            Write-Log ("tick={0} uptime={1}s connections={2} fps={3} measured={4}Mbps rtt={5}ms frames={6} bytes={7} q={8}" -f `
-                $ticks, $uptime, $connections, $fps, $measured, $rttMs, $binaryFrames, $binaryBytes, $queueLevel)
-
-            # Igual que el receptor web: si el RTT sube, declaramos cola para que
-            # el servidor baje el bitrate (8 -> 4 -> 2 Mbps) y la latencia no se
-            # dispare en enlaces Wi-Fi lentos o congestionados.
-            $queueLevel = if ($null -ne $rttMs -and $rttMs -gt 1200) {
-                16
-            } elseif ($null -ne $rttMs -and $rttMs -gt 500) {
-                8
-            } else {
-                0
-            }
+            Write-Log ("tick={0} uptime={1}s connections={2} fps={3} measured={4}Mbps rtt={5}ms frames={6} bytes={7}" -f `
+                $ticks, $uptime, $connections, $fps, $measured, $rttMs, $binaryFrames, $binaryBytes)
 
             if ($Serial -and ((Get-Date) - $lastAdbCheck).TotalSeconds -ge 60) {
                 $lastAdbCheck = Get-Date
