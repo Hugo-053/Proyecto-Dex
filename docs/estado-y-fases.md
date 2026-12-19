@@ -1,9 +1,11 @@
 # Estado y fases de Android-Dex
 
-> **Documento vivo.** Última actualización: **2026-12-16**.
-> Base: `1953a47` (refresco dinámico de IP y fix del soak) y release
-> `v0.1.0-alpha02` (APK de depuración que incluye `1953a47`); la primera
-> release `v0.1.0-alpha01` quedó como histórica sin el fix de IP.
+> **Documento vivo.** Última actualización: **2026-12-19**.
+> Base: `a305bdd` (teclado UHID, portapapeles PC→móvil, atajos Ctrl, fix de
+> WebSocket y barrido de apps de terceros) y releases `v0.1.0-alpha03`
+> (intermedia) y `v0.1.0-alpha04` (recomendada), ambas con APK de depuración;
+> `v0.1.0-alpha02` incluía el refresco dinámico de IP (`1953a47`) y
+> `v0.1.0-alpha01` quedó como histórica sin el fix de IP.
 > Este documento es el punto de entrada para retomar el proyecto: qué está
 > hecho, qué falta, qué está bloqueado y cuál es el siguiente paso.
 >
@@ -31,21 +33,25 @@ M1 está implementado, compila y **se ha validado en el Poco X8 Pro**
 con el mismo PIN, shell Compose dentro del display virtual (barra, apps
 fijadas, cajón con 146 apps y buscador), lanzamiento de Ajustes y Calculadora
 en el display virtual, cierre de tareas con la «×», y URL/QR que siguen a la
-IP de Wi-Fi tras un cambio DHCP (fix `1953a47`). El soak de 1 hora de M3 está
-**en curso**; el smoke de portapapeles del soak (escribir y leer) pasó en el
-Poco con 29 caracteres, pero el pegado con `Ctrl+V` desde el navegador falló
-en la prueba manual (pendiente de diagnóstico). El soak formal de 30 minutos
-de la Fase 0 sigue pendiente de repetirse, aunque el soak de 1 hora de M3 lo
-cubre si termina completo.
+IP de Wi-Fi tras un cambio DHCP (fix `1953a47`). El 2026-12-19 se añadió el
+**teclado virtual UHID** en el helper (Android 15+), se arregló el **pegado
+PC→móvil** con `Ctrl+V` físico y se corrigió el bloqueo del slot del receptor
+WebSocket; `Ctrl+C`/`Ctrl+V` y el resto de atajos con `Ctrl` se comportan como
+se espera. El **soak de 1 hora de M3 sigue pendiente**: el intento del
+2026-12-19 se cortó a los ~17 minutos porque HyperOS mató la app y el helper por
+presión de memoria (`umms1_normal_mem_pressure`); no fue un fallo del stream.
+Se barrió el teclado en 114 apps de terceros (`docs/barrido-apps-terceros.md`).
+El soak formal de 30 minutos de la Fase 0 sigue pendiente de repetirse, aunque
+el soak de 1 hora de M3 lo cubre si termina completo.
 
 | Pregunta | Respuesta corta |
 | --- | --- |
 | ¿Funciona sin root? | Sí, con Shizuku/wireless ADB. |
-| ¿Funciona sin tocar el móvil una vez arrancado? | Sí en el Poco: la sesión y el escritorio siguen vivos con la app en segundo plano; el helper lo mantiene el servicio en primer plano. |
-| ¿Hay streaming estable? | Validado en emulador, en sesiones cortas y en el arranque del soak de 1 h; el cierre depende de que el soak de 1 h termine completo. |
+| ¿Funciona sin tocar el móvil una vez arrancado? | Sí en el Poco: la sesión y el escritorio siguen vivos con la app en segundo plano; el helper lo mantiene el servicio en primer plano, aunque HyperOS puede matarlo por memoria en sesiones largas. |
+| ¿Hay streaming estable? | Validado en emulador, en sesiones cortas y en ~17 min continuos del soak; el cierre de M3 depende de completar 1 hora. |
 | ¿Hay ventanas reales? | Hay controlador y fallback; freeform está pendiente de reinicio y validación. |
-| ¿Cuál es el siguiente hito? | Cerrar el soak de 1 h, diagnosticar el pegado del portapapeles y validar freeform tras reiniciar. |
-| ¿Qué bloquea ahora? | Nada para el soak; freeform necesita reinicio y el pegado PC→móvil está en diagnóstico. |
+| ¿Cuál es el siguiente hito? | Completar el soak de 1 h con el móvil despejado, validar freeform tras reiniciar y revisar el smoke de portapapeles del soak. |
+| ¿Qué bloquea ahora? | HyperOS matando la app por memoria en el soak; freeform necesita reinicio. |
 
 ---
 
@@ -77,41 +83,50 @@ cubre si termina completo.
 | Streaming HTTPS/WSS + WebCodecs | ✅ | H.264, 1080p; en el Poco el soak mide ~83–84 fps y ~1–2 Mbps con una app animada en el display virtual. |
 | PIN de sesión | ✅ | 6 dígitos aleatorios; sin PIN o PIN erróneo → 401; persistido entre reinicios. |
 | Reconexión con GOP cacheado | ✅ | El display y el encoder siguen vivos; el receptor repinta al conectar. |
-| Soak formal de 30 min | 🟡 | Sustituido por el soak de M3 de 60 min con el servicio en primer plano; en curso en el Poco. |
+| Soak formal de 30 min | 🟡 | Sustituido por el soak de M3 de 60 min con el servicio en primer plano; intento del 2026-12-19 cortado a ~17 min por HyperOS (memoria). |
 | Freeform real | ⛔ | Flags escritos, pero requieren reinicio; `am task resize` aún no funciona. |
-| Matriz completa de apps | 🟡 | Chrome, Ajustes, Calculadora y más apps validadas; falta ampliar la matriz. |
+| Matriz completa de apps | 🟡 | Barrido de teclado en 114 apps de terceros (`docs/barrido-apps-terceros.md`): 8 `ok`, 89 sin campo, 8 fallos, 1 parcial, 8 otra ventana; faltan reintentos con capturas válidas. |
 | Servicio de sesión (M1.0) | ✅ | Validado en el Poco: servicio en primer plano, helper `shell`, restauración tras `install -r` con el mismo PIN y display 9, y supervivencia al bloqueo de pantalla. |
 | Shell de escritorio (M1.1) | ✅ | Validado en el Poco: shell, 5 fijadas, cajón con 146 apps, búsqueda `calc` → Calculadora, Ajustes, cierre de tarea e **Inicio**. |
-| Integración del receptor (M1.2) | 🟡 | Inicio/Apps, atajos Alt+Inicio / Alt+A y chips de tareas validados en Edge headless contra el Poco; pegado `Ctrl+V` del portapapeles pendiente de corregir. |
+| Integración del receptor (M1.2) | 🟡 | Inicio/Apps, atajos Alt+Inicio / Alt+A y chips de tareas validados en Edge headless contra el Poco; pegado `Ctrl+V` corregido con UHID y atajos Ctrl reenviados. |
 | Ajustes de resolución y puerto | 🟡 | Presets 1920×1080, 1600×900 y 1280×720 + puerto editable en la pestaña Escritorio. |
 | Ventanas (M2) | 🟡 | Controlador shell y fallback implementados; freeform real pendiente de reinicio/ROM. |
-| Streaming endurecido (M3) | 🟡 | RTT, estadísticas completas, bitrate adaptativo, emparejamiento con QR, portapapeles `set/get` y script de soak; soak de 1 h en curso. |
-| Portapapeles remoto | 🟡 | `set`/`get` OK en el Poco (smoke de 29 caracteres); `paste=true` no insertó el texto en el buscador y el portapapeles quedó vacío al leerlo (en diagnóstico). |
+| Streaming endurecido (M3) | 🟡 | RTT, estadísticas, bitrate adaptativo, QR, portapapeles con UHID, teclado UHID y script de soak adaptativo; soak de 1 h pendiente (intento de ~17 min cortado por HyperOS). |
+| Portapapeles remoto | ✅ | `Ctrl+V` / **Pegar en el móvil** inyecta texto con UHID y **Copiar del móvil** vuelve al PC; verificado en ambos sentidos en el Poco (`clip-03-pegado.png`, `clip-04-copiado.png`). El smoke automático del soak falló en el arranque del 2026-12-19 (`stored=True data=False`); revisar. |
+| Teclado UHID | ✅ | Teclado HID virtual en `/dev/uhid` asociado al display en API 35+; `KeyEvent` como respaldo en API < 35. |
 | Espejo con MediaProjection (M4) | 🟡 | Servicio FGS y consentimiento nativo implementados; falta validar en dispositivos. |
 | Displays físicos (M5) | 🟡 | Detección y lanzamiento en display externo implementados; matriz física pendiente. |
-| Release pública (M6) | 🟡 | `v0.1.0-alpha02` publicada con APK de depuración que incluye `1953a47`; falta marca, firma y F-Droid. |
+| Release pública (M6) | 🟡 | `v0.1.0-alpha04` publicada (y `v0.1.0-alpha03` intermedia) con APK de depuración; falta marca, firma y F-Droid. |
 | Selección de IP de emparejamiento | ✅ | `DexNetwork` prioriza Wi-Fi/Ethernet/USB y deja los datos móviles al final; 5 tests y commit `bcc206b`. |
 | Refresco dinámico de IP | ✅ | `DesktopScreen` recarga las IPv4 al actualizar y cada 5 s con la sesión activa; validado con Wi-Fi off/on (`192.168.1.142` → `.133`) y QR decodificado; commit `1953a47`. |
 
 ### 3.2 Estado de Git
 
-- Rama: `master`; `1953a47` (refresco dinámico de IP + fix del soak) y la
-  release `v0.1.0-alpha02` se subieron juntos con la actualización de
-  documentación.
+- Rama: `master`; último commit funcional `a305bdd` (teclado UHID, pegado
+  PC→móvil, atajos Ctrl, fix de WebSocket y barrido de apps de terceros),
+  subido a `origin` junto con la documentación.
 - Base: `c2634ab` (`Creamos la primera version de Android-Dex,`); el historial
   anterior se compactó en ese commit.
 - Remoto: `origin` → https://github.com/Hugo-053/Proyecto-Dex.git.
-- El fix de selección de IP está en `bcc206b`; la release
-  `v0.1.0-alpha01` (tag en `f31dced`) incluye ese commit pero **no** `1953a47`.
-- `:app:assembleDebug`, `:app:lintDebug` y `test` verificados en esta sesión
-  (incluye los 5 tests de `DexNetwork`).
-- APK publicada en `v0.1.0-alpha02`: `Android-Dex-0.1.0-alpha02-debug.apk`,
+- Tags: `v0.1.0-alpha01` (histórica), `v0.1.0-alpha02` (`85121f8`),
+  `v0.1.0-alpha03` (tag `41792bd`, build intermedia sobre `a305bdd` sin el
+  relevo de conexiones inactivas ni el soak adaptativo) y `v0.1.0-alpha04`
+  (`a305bdd` + documentación, build recomendada).
+- `:app:assembleDebug`, `:app:lintDebug` y `test` verificados el 2026-12-19
+  (incluye `DexWebServerTest`, `HidKeyMapTest` y `HidKeyboardReportTest`).
+- APK de `v0.1.0-alpha04`: `Android-Dex-0.1.0-alpha04-debug.apk`, 37.655.636
+  bytes, `versionCode` 4, SHA-256
+  `F1426ED8B47E5E590D93A627C91B5150875FA308ED6B100261164F5133E77753`.
+  Incluye el relevo de conexiones WebSocket inactivas, el soak adaptativo y la
+  corrección de `releaseAllKeys` al copiar del móvil. Instalada en el Poco.
+- APK de `v0.1.0-alpha03` (intermedia): `Android-Dex-0.1.0-alpha03-debug.apk`,
+  37.645.195 bytes, `versionCode` 3, SHA-256
+  `1F4DECD3CFEE694B047D34C791BA5AA648C5492799EF14E6C6D6B68778D15812`.
+  Incluye teclado UHID, pegado PC→móvil, atajos Ctrl y barrido de apps; no
+  incluye el fix de slot del WebSocket ni el soak adaptativo.
+- APK de `v0.1.0-alpha02`: `Android-Dex-0.1.0-alpha02-debug.apk`,
   37.611.843 bytes, `versionCode` 2, SHA-256
   `DDED6FE51AA3D0EDB96D675FBA31D50F9E1AC966066B8D784D831BA3B020A3FE`.
-  Incluye `1953a47` (URL/QR dinámicos) y el fix de `tools/soak-stream.ps1`.
-  La APK instalada en el Poco durante el soak sigue siendo la build local de
-  `1953a47` con `versionName` `0.1.0-alpha01`; se reinstalará alpha02 al
-  terminar el soak.
 - APK histórica de `v0.1.0-alpha01`: `Android-Dex-0.1.0-alpha01-debug.apk`,
   50.593.415 bytes, SHA-256
   `4F11CE7FF5EC8E6BB7ABA1939D70A4F91BC5062BECF60E7096A2C883931ECCD2`.
@@ -123,13 +138,13 @@ cubre si termina completo.
 | Modelo | Poco X8 Pro (`2511FPC34G`, `klee_eea`), 8/256 GB |
 | ROM | HyperOS `OS4.0.8.0.XPJEUXM`, Android 17 / API 37, `arm64-v8a` |
 | Root | No |
-| Shizuku | 13.6.0, `shizuku_server` activo (PID 12734 en la validación); permiso de Android-Dex concedido con «Permitir siempre». |
-| IP del móvil | DHCP cambió durante la prueba: `192.168.1.146` → `.142` → `.133` (`wlan0`, tras apagar y encender Wi-Fi); la app refresca URL y QR sola. Los datos móviles (`ccmni1`, `10.18.179.135`) se descartan para el emparejamiento. |
+| Shizuku | 13.6.0, `shizuku_server` activo (PID 30944 en la sesión del 2026-12-19); permiso de Android-Dex concedido con «Permitir siempre». |
+| IP del móvil | `192.168.1.133` (`wlan0`, 2,4 GHz, RSSI ~-70 dBm); DHCP cambió antes durante la prueba: `.146` → `.142` → `.133`; la app refresca URL y QR sola. Los datos móviles (`ccmni1`, `10.18.179.135`) se descartan para el emparejamiento. |
 | IP del portátil | `192.168.1.135` |
-| Red | LAN doméstica, Wi-Fi 5/6 GHz; ICMP al móvil filtrado, TCP 8765 OK |
+| Red | PC conectado a `DIGIFIBRA-MLO-rAy7` (MLO 2,4 GHz canal 8 + 5 GHz canal 44) tras dejar `TP-Link_Extender` (2,4 GHz; perfil guardado para revertir). Enlace PC↔móvil con jitter (ping medio ~100 ms, picos de 3–10 s); ICMP al móvil filtrado, TCP 8765 OK. |
 | adb | ✅ Poco `JZBIHAAQRWMFAMMJ` (`device`) conectado durante la validación. |
-| Apps instaladas | Android-Dex build local de `1953a47` (soak en curso; alpha02 publicada pendiente de instalar al terminar) y Shizuku `13.6.0`, `firstInstallTime` 2026-12-16 01:30 (reinstalación limpia). |
-| Sesión remota | Display virtual 9 (1920×1080), `DexSessionService` en primer plano; tras `install -r` de la build corregida se restauró sola con el mismo PIN. |
+| Apps instaladas | Android-Dex `0.1.0-alpha04` (`versionCode` 4) y Shizuku `13.6.0`. |
+| Sesión remota | Display virtual (id 5 en la sesión del 2026-12-19, 1920×1080), `DexSessionService` en primer plano; tras `install -r` se restauró sola con el mismo PIN. |
 
 ### 3.4 Corrección de la IP de emparejamiento
 
@@ -345,13 +360,52 @@ conectar; no bloquea el uso.
   procesos vivos y el servidor respondiendo.
 - Portapapeles: `set` + `get` por WebSocket OK (smoke del soak, ida y vuelta de
   29 caracteres). El pegado con `paste=true` desde Edge no insertó el texto en
-  el buscador y `get` respondió vacío ~2 s después; en diagnóstico.
+  el buscador y `get` respondió vacío ~2 s después; corregido el 2026-12-19
+  (ver §4.5).
 
 **Pendiente en dispositivo físico (M1.3):**
 
 - Probar el comportamiento tras matar el helper (watchdog de 5 s) y recrear la
   Activity; el reinicio por `install -r` ya restauró la sesión.
 - Medir consumo de batería y comportamiento prolongado con la pantalla apagada.
+
+### 4.5 Validación del 2026-12-19 (Poco X8 Pro, `0.1.0-alpha04`)
+
+- **Teclado UHID:** el helper crea un teclado HID virtual en `/dev/uhid` y lo
+  asocia al display virtual con `InputManager.addUniqueIdAssociationByPort`
+  (API 35+). Verificado escribiendo en WhatsApp, Ajustes, Calculadora, el
+  buscador del shell y Telegram; el barrido automático de 114 apps de terceros
+  está en [`barrido-apps-terceros.md`](barrido-apps-terceros.md) (8 `ok`,
+  89 `sin-campo`, 8 `fallo`, 1 `parcial`, 8 `otra-ventana`). En API < 35 se
+  mantiene la inyección `KeyEvent` como respaldo, sin probar en dispositivo.
+- **Portapapeles PC→móvil:** resuelto. `Ctrl+V` / **Pegar en el móvil** inyecta
+  `KEYCODE_PASTE` con el teclado UHID y el texto entra en el campo activo;
+  **Copiar del móvil** devuelve el texto al portapapeles del PC. Validado en
+  ambos sentidos (`verify-ctrl-clip.mjs`, capturas `clip-03-pegado.png` y
+  `clip-04-copiado.png`). `Ctrl+C`/`Ctrl+V` siguen siendo del puente; el resto
+  de combinaciones con `Ctrl` se reenvían como teclas físicas. Al perder el
+  foco, ocultar la pestaña o cerrar el WebSocket se sueltan todas las teclas.
+- **WebSocket sin zombies:** una conexión muerta podía dejar el slot del receptor
+  ocupado para siempre y devolver 409 «Ya hay un receptor conectado» (causa
+  observada: TCP obsoleto desde la IP anterior `.142`). El heartbeat libera
+  ahora siempre el slot y una conexión autenticada nueva releva a otra inactiva
+  ≥ `clientReadTimeoutMs`; `stop()` fuerza el cierre. 3 tests en
+  `DexWebServerTest`, en verde.
+- **Red y soak:** PC movido a `DIGIFIBRA-MLO-rAy7`; el enlace tiene jitter
+  (RTT mediana ~0,8 s, picos de hasta 10 s). El script de soak envía `quality`
+  adaptativo (16/8/0 según RTT) y espera hasta 12 s por tick.
+- **Intento de soak de 1 h:** iniciado a las 21:10 con
+  `tools/soak-stream.ps1 -Url "https://192.168.1.133:8765/#314803" -Minutes 60
+  -Serial JZBIHAAQRWMFAMMJ -ClipboardSmoke` y animación a 60 fps en el display
+  virtual. Resultado de los ~17 min continuos (196 ticks): fps 0–81 (media
+  55,2), bitrate 0,1–11,4 Mbps (media 4,8), RTT mín. 16 ms / mediana 782 ms /
+  máx. 10.029 ms, 57.636 frames y ~646 MB enviados, 29 desconexiones por
+  timeouts/picos de RTT. El smoke de portapapeles del arranque falló
+  (`stored=True data=False coincide=False`). **El soak no es válido como prueba
+  de 1 hora:** a las 21:27:44 HyperOS mató el proceso `dev.androiddex.app` y el
+  helper por presión de memoria (`umms1_normal_mem_pressure`, sin crash ni ANR);
+  el resto de la ejecución quedó en bucles de reconexión y se detuvo. Queda
+  pendiente repetir el soak de 1 h con el móvil despejado.
 
 ### 4.4 Commits y trabajo local
 
@@ -364,6 +418,9 @@ conectar; no bloquea el uso.
 | `f51b278` | M1: sesión persistente y shell de escritorio. |
 | `bcc206b` | Elegir la IP de Wi-Fi al emparejar (`DexNetwork`, 5 tests). |
 | `1953a47` | Refrescar la IP/QR cada 5 s con la sesión activa y corregir el `VoidTaskResult` de `tools/soak-stream.ps1`. |
+| `85121f8` | Publicar la alpha 02 con la validación física y el fix de IP. |
+| `a305bdd` | Teclado UHID, pegado PC→móvil con Ctrl+V, atajos Ctrl, liberación de teclas, fix del slot WebSocket, soak adaptativo y barrido de apps de terceros. |
+| `41792bd` | Tag `v0.1.0-alpha03`: build intermedia (sin relevo de conexiones inactivas ni soak adaptativo). |
 
 **Cambios principales de M1:**
 
@@ -385,7 +442,7 @@ conectar; no bloquea el uso.
 
 **Estado: ✅ M1.0–M1.2 implementados y validados en emulador API 37 y en el
 Poco X8 Pro (HyperOS 4). M1.3: validación física completada; el soak de 1 h de
-M3 está en curso y el pegado del portapapeles sigue en diagnóstico.**
+M3 sigue pendiente y el pegado del portapapeles quedó corregido con UHID.**
 
 **Objetivo de usuario:** abrir la URL en el PC y ver un escritorio con fondo,
 barra de tareas, botón Inicio y todas las apps instaladas; lanzarlas desde ahí
@@ -465,7 +522,7 @@ en el Poco.**
       cajón con 146 apps, Ajustes, Calculadora, búsqueda remota, cierre con
       «×», **Inicio**, URL/QR y refresco tras cambio DHCP.
 - [ ] Repetir el soak de 30 min con el servicio en primer plano y sin adb
-      (lo cubre el soak de M3 de 60 min en curso).
+      (lo cubre el soak de M3 de 60 min, pendiente de completar).
 - [ ] Medir fps, bitrate, RTT, reconexiones y consumo (métricas de red en el
       log del soak; consumo de batería pendiente).
 - [x] Probar con el móvil bloqueado y con la app en segundo plano: la sesión
@@ -501,10 +558,11 @@ reiniciar la sesión.
 
 ### 5.3 M3 — Streaming endurecido
 
-**Estado: 🟡 métricas, RTT, reconexión, bitrate adaptativo, emparejamiento y
-portapapeles implementados; soak de 1 h en curso en el Poco. El smoke de
-portapapeles (`set`+`get`) pasa; el pegado con `Ctrl+V` (`paste=true`) falló en
-HyperOS y queda en diagnóstico.**
+**Estado: 🟡 métricas, RTT, reconexión, bitrate adaptativo, emparejamiento,
+portapapeles con UHID y teclado UHID implementados; el pegado PC→móvil está
+validado en el Poco y el soak de 1 h sigue pendiente (el intento del
+2026-12-19 se cortó a los ~17 min por presión de memoria de HyperOS; ver
+§4.5).**
 
 - [x] Decidir WebRTC: se mantiene WebSocket/WebCodecs en M3. No hay datos de
       congestión, NAT ni requisito de audio que justifiquen la reescritura.
@@ -516,13 +574,20 @@ HyperOS y queda en diagnóstico.**
 - [x] Reconexión robusta y recuperación tras dormir el móvil en el receptor.
 - [x] Estadísticas de sesión, fps, bitrate medido, RTT, uptime y reconexiones en
       el receptor y en la tarjeta de la app (comando `STREAM_STATS`).
+- [x] Teclado virtual UHID en el helper (`/dev/uhid`) asociado al display virtual
+      en API 35+; `KeyEvent` como respaldo en API < 35 (sin probar).
 - [x] Portapapeles remoto: `Ctrl+C` trae el texto del móvil, `Ctrl+V` lo envía y
-      lo pega; botones explícitos como alternativas. En el Poco pasó el smoke
-      `set`/`get` (29 caracteres); el pegado `paste=true` falló (ver deuda #15).
-- [ ] Corregir el pegado PC→móvil en HyperOS (`paste=true`): no inserta texto en
-      el buscador del shell y el portapapeles queda vacío al leerlo después.
-- [ ] Sesión de 1 hora estable en LAN con `tools/soak-stream.ps1`; en curso en
-      el Poco con `-ClipboardSmoke` y `-Serial` (ver §5.3.1 cuando termine).
+      lo pega con `KEYCODE_PASTE` por UHID; botones explícitos como alternativas.
+      Verificado en ambos sentidos en el Poco; el resto de combinaciones con
+      `Ctrl` se reenvían como teclas físicas.
+- [x] Liberar teclas pulsadas al perder el foco, ocultar la pestaña, abrir un
+      diálogo o cerrar el WebSocket.
+- [x] Corregir el slot del receptor WebSocket (heartbeat, relevo de conexiones
+      inactivas, `stop()` con cierre forzado) con tests.
+- [ ] Sesión de 1 hora estable en LAN con `tools/soak-stream.ps1`; intento del
+      2026-12-19 cortado a ~17 min por HyperOS (memoria), sin completar.
+- [ ] Revisar el fallo del smoke de portapapeles del arranque del soak
+      (`stored=True data=False`), aunque la verificación manual PC→móvil pasó.
 
 **Criterio de salida:** sesión de 1 hora estable, con reconexión y calidad
 adaptativa.
@@ -554,7 +619,7 @@ navegador; con Shizuku, además se controla.
 
 ### 5.6 M6 — Release pública
 
-**Estado: 🟡 `v0.1.0-alpha02` publicada con APK de depuración; firma de producción, marca y F-Droid pendientes.**
+**Estado: 🟡 `v0.1.0-alpha04` publicada (y `v0.1.0-alpha03` intermedia) con APK de depuración; firma de producción, marca y F-Droid pendientes.**
 
 - [ ] Elegir marca pública (evitar “Android” y “DeX”).
 - [x] CI: build, lint, tests y artefactos.
@@ -565,6 +630,14 @@ navegador; con Shizuku, además se controla.
       `Android-Dex-0.1.0-alpha02-debug.apk` (`versionCode` 2, fix de IP
       dinámica `1953a47`; SHA-256
       `DDED6FE51AA3D0EDB96D675FBA31D50F9E1AC966066B8D784D831BA3B020A3FE`).
+- [x] Tercera release en GitHub: `v0.1.0-alpha03` intermedia con
+      `Android-Dex-0.1.0-alpha03-debug.apk` (`versionCode` 3, teclado UHID,
+      pegado PC→móvil y barrido de apps; SHA-256
+      `1F4DECD3CFEE694B047D34C791BA5AA648C5492799EF14E6C6D6B68778D15812`).
+- [x] Cuarta release en GitHub: `v0.1.0-alpha04` con
+      `Android-Dex-0.1.0-alpha04-debug.apk` (`versionCode` 4, relevo de
+      conexiones inactivas, soak adaptativo; SHA-256
+      `F1426ED8B47E5E590D93A627C91B5150875FA308ED6B100261164F5133E77753`).
 - [ ] Firma de releases y publicación en F-Droid.
 - [x] Documentación de onboarding de Shizuku y solución de problemas.
 - [x] Matriz de dispositivos y apps.
@@ -593,9 +666,12 @@ navegador; con Shizuku, además se controla.
 | 12 | Cobertura aún pequeña | Riesgo de regresiones | CI y parser unitario añadidos; ampliar UI/instrumentados |
 | 13 | Freeform sin validar | M2 no puede empezar | Reinicio + prueba |
 | 14 | `StreamController` sigue siendo un contrato de WebRTC futuro | No se necesita WebRTC para el transporte LAN actual | Mantener WebSocket hasta que las métricas justifiquen migrar |
-| 15 | Portapapeles remoto: `set`/`get` OK en el Poco; pegado `Ctrl+V` falla en HyperOS | El smoke de 29 caracteres pasó; `paste=true` no insertó el texto en el buscador y `get` devolvió vacío ~2 s después | Diagnosticar foco/inyección/limpieza de HyperOS y corregir o añadir fallback antes de cerrar M3 |
+| 15 | Portapapeles remoto: el smoke automático del soak falló en el arranque del 2026-12-19 (`stored=True data=False`) | La verificación manual PC→móvil y móvil→PC con UHID sí pasó; el smoke del script parece ejecutarse antes de que el campo tenga foco | Revisar el orden del smoke en `tools/soak-stream.ps1` y repetir con el campo enfocado |
 | 16 | Sin control de apagado/suspensión del display | La pantalla puede quedarse apagada | Backlog |
 | 17 | Sesión viva con la app en segundo plano y pantalla bloqueada, sin consumo medido | Riesgo de batería/temperatura en sesiones largas | Medir consumo y temperatura en el soak y con pantalla apagada |
+| 18 | HyperOS mata la app y el helper por presión de memoria (`umms1_normal_mem_pressure`) en sesiones largas | El intento de soak de 1 h del 2026-12-19 murió a los ~17 min sin crash ni ANR | Reintentar con el móvil despejado y permisos de batería/autostart; valorar reducir memoria (PSS llegó a ~212 MB) y evitar apps pesadas en el display |
+| 19 | Apps de terceros con `fallo`/`parcial`/`otra-ventana` no verificables por `uiautomator` | 17 de 114 apps quedaron sin confirmación automática (vistas Compose/Flutter/WebView, permisos o tareas encima) | Repetir reintento con capturas válidas o `dumpsys accessibility`; WhatsApp, Ajustes, Telegram y shell sí se validaron a mano |
+| 20 | Enlace PC↔móvil con jitter (RTT mediana ~0,8 s, picos de 10 s) en `DIGIFIBRA-MLO-rAy7` | Reconexiones por timeout en el soak aunque el stream se recupera | Mantener bitrate adaptativo; repetir soak con el móvil más cerca del AP o por 5 GHz si mejora el RSSI |
 
 ---
 
@@ -658,6 +734,21 @@ navegador; con Shizuku, además se controla.
     registrar un `NetworkCallback` que exigiría `ACCESS_NETWORK_STATE`. El
     coste es mínimo (lectura de interfaces) y la app ya sondea el estado cada
     2 s; validado con un cambio DHCP real en el Poco (`1953a47`).
+18. **Teclado HID virtual con UHID (API 35+).** El helper abre `/dev/uhid` con
+    identidad shell, registra un teclado HID con descriptor derivado de scrcpy
+    (Apache-2.0) y lo asocia al display virtual con
+    `InputManager.addUniqueIdAssociationByPort` usando el puerto
+    `androiddex:<pid>` como `phys`. Es la única vía fiable para `KEYCODE_PASTE`
+    y teclas en apps que ignoran `KeyEvent` inyectados; en API < 35 se mantiene
+    la inyección `KeyEvent` como respaldo.
+19. **Slot del receptores WebSocket con relevo.** El heartbeat notifica siempre
+    el cierre (`notifyClosed`, idempotente) para que una lectura bloqueada tras
+    `abort()` no retenga el slot; una conexión autenticada nueva releva a otra
+    inactiva ≥ `clientReadTimeoutMs` y, si está viva, responde 409. Evita el
+    «Ya hay un receptor conectado» permanente por un TCP obsoleto.
+20. **Soak adaptativo.** `tools/soak-stream.ps1` envía `quality` según el RTT
+    (cola 16 si > 1200 ms, 8 si > 500 ms, 0 si no), igual que el receptor web,
+    y espera hasta 12 s la respuesta de estadísticas por tick.
 
 ---
 
@@ -759,6 +850,14 @@ Comandos del helper (`DexHelperMain`):
 
   El script mide RTT, fps, bitrate, reconexiones y la memoria de la app/helper
   con `adb` cada minuto. Sin `-Serial` omite las comprobaciones de proceso.
+  Envía `quality` adaptativo según el RTT (cola 16 si >1200 ms, 8 si >500 ms,
+  0 si no) y espera hasta 12 s por tick; el log incluye `q=<nivel>`. El smoke
+  de portapapeles (`-ClipboardSmoke`) falló al arrancar el 2026-12-19 aunque el
+  pegado manual PC→móvil funcionó; revisar orden/foco al repetir.
+- Teclado: el helper crea un teclado HID virtual (UHID, `/dev/uhid`) asociado al
+  display virtual en Android 15+; el receptor envía `keydown`/`keyup` físicos
+  (`event.code`) y en Android 10–14 el helper recurre a `KeyEvent`. Al perder
+  el foco o cerrar el WebSocket se sueltan las teclas pulsadas.
 - WebCodecs solo en Chrome/Edge actuales; Firefox y Safari no decodifican H.264
   por WebCodecs.
 - Para pruebas WSS directas: `wss://<ip>:<puerto>/ws?pin=<pin>` con
@@ -785,9 +884,10 @@ Comandos del helper (`DexHelperMain`):
 
 | Bloqueo | Qué se necesita | Para qué |
 | --- | --- | --- |
+| Soak de 1 h | Móvil despejado, permisos de batería/autostart y repetir `tools/soak-stream.ps1 -ClipboardSmoke` | Cerrar M3 (el 2026-12-19 HyperOS mató la app por memoria a los ~17 min) |
 | Freeform | Reiniciar el Poco (los flags se leen al arrancar) y volver a arrancar Shizuku | M2 y validación de ventanas |
-| Pegado PC→móvil | Diagnóstico en dispositivo tras el soak (foco, `Ctrl+V` inyectado o limpieza de HyperOS) | Cerrar el portapapeles de M3 |
-| Matriz de apps | Apps instaladas y sesión iniciada si hace falta | Validar renderizado y entrada |
+| Smoke de portapapeles del soak | Revisar orden/foco del smoke en el script | Alinear la prueba automática con la validación manual (ya validada con UHID) |
+| Matriz de apps | Reintentos con capturas válidas de las 17 apps pendientes del barrido | Completar el barrido de terceros |
 | Consumo y temperatura | Medición prolongada con pantalla apagada | Cerrar M1.3 y planificar sesiones largas |
 | Marca pública | Decisión de nombre | Publicar en F-Droid/Play |
 | Firma de producción | Clave y política de firma | Salir del APK de depuración |
@@ -798,33 +898,38 @@ Comandos del helper (`DexHelperMain`):
 
 ## 10. Próxima sesión: plan concreto
 
-### Hecho el 2026-12-16
+### Hecho el 2026-12-19
 
-1. Instalación limpia, permiso de Shizuku «Permitir siempre», sesión remota en
-   display 9 y validación física de M1 (shell, cajón de 146 apps, Ajustes,
-   Calculadora, búsqueda, cierre de tarea e Inicio).
-2. Fix de IP obsoleta (`1953a47`): validado con Wi-Fi off/on y QR decodificado.
-3. Soak de 1 h de M3 en curso con `tools/soak-stream.ps1 -ClipboardSmoke
-   -Serial JZBIHAAQRWMFAMMJ`; el smoke de portapapeles `set`/`get` pasó.
+1. Corrección del slot WebSocket (heartbeat + relevo de conexiones inactivas)
+   con 3 tests en `DexWebServerTest`; build `0.1.0-alpha04` (y `alpha03`
+   intermedia) publicadas con APK de depuración.
+2. Teclado UHID validado en dispositivo y pegado PC→móvil/móvil→PC verificado
+   en ambos sentidos; atajos con `Ctrl` reenviados; teclas liberadas al perder
+   el foco.
+3. Barrido de teclado en 114 apps de terceros documentado en
+   `docs/barrido-apps-terceros.md`.
+4. Soak de 1 h intentado con `tools/soak-stream.ps1 -ClipboardSmoke`: ~17 min
+   continuos y luego HyperOS mató la app por memoria; no válido como 1 hora.
 
 ### Siguiente sesión
 
-1. Revisar el log del soak de 1 h (fps, bitrate, RTT, memoria, reconexiones,
-   errores de adb) y anotar el resumen en §5.3.1.
-2. Diagnosticar y corregir `paste=true` en HyperOS: comprobar si el campo tiene
-   foco, si el `Ctrl+V` inyectado llega al display 9 y si el portapapeles se
-   vacía por HyperOS; añadir un fallback si hace falta.
+1. Repetir el soak de 1 h con el móvil despejado (cerrar apps pesadas, conceder
+   autostart y batería sin restricciones, móvil cerca del AP), idealmente con
+   el RSSI mejor que -70 dBm; revisar fps, bitrate, RTT, memoria y si HyperOS
+   vuelve a matar el proceso (`am_kill`/`umms1_normal_mem_pressure`).
+2. Revisar por qué el smoke de portapapeles del soak falló al arrancar aunque
+   la verificación manual PC→móvil pasó; ajustar el script si es orden/foco.
 3. Matar el helper con la sesión activa y verificar que el watchdog lo relanza
    en ~5 s con el mismo PIN/display y que el receptor reconecta sin pedir PIN.
 4. Reiniciar el Poco con los flags de freeform ya escritos, volver a arrancar
    Shizuku y validar M2 (ventanas, mover, redimensionar, cerrar).
-5. Completar la matriz de apps, probar Chrome y Edge manualmente y medir consumo
-   con la pantalla apagada.
+5. Completar la matriz de apps con reintentos y capturas válidas para las 17
+   apps pendientes; probar Chrome y Edge manualmente y medir consumo con la
+   pantalla apagada.
 6. Evaluar M4 (MediaProjection sin Shizuku) y M5 (display físico) en hardware
    real y actualizar la matriz de compatibilidad.
-7. Antes de publicar: decidir si se publica una nueva alpha con los fixes
-   (`1953a47` y siguientes), revisar licencias de terceros y preparar firma de
-   producción.
+7. Antes de publicar la siguiente alpha: revisar licencias de terceros y
+   preparar firma de producción.
 
 ---
 
@@ -832,13 +937,13 @@ Comandos del helper (`DexHelperMain`):
 
 | Fase | Criterio de salida | Estado |
 | --- | --- | --- |
-| Fase 0 | Display virtual + apps + stream + entrada validados; soak 30 min; freeform y matriz documentados | 🟡 Funcional; soak de 1 h de M3 en curso; freeform y matriz pendientes |
+| Fase 0 | Display virtual + apps + stream + entrada validados; soak 30 min; freeform y matriz documentados | 🟡 Funcional; soak de 1 h de M3 pendiente; freeform pendiente |
 | M1 | Escritorio usable desde el navegador; apps lanzables sin tocar el móvil; sesión persistente | ✅ Validado en Poco X8 Pro y emulador API 37 |
 | M2 | Multiventana estable con mover/redimensionar/cerrar, o fallback documentado | 🟡 Código y fallback; freeform pendiente de reinicio |
-| M3 | Sesión de 1 hora estable en LAN con reconexión y calidad adaptativa | 🟡 Soak de 1 h en curso; pegado del portapapeles en diagnóstico |
+| M3 | Sesión de 1 hora estable en LAN con reconexión y calidad adaptativa | 🟡 Portapapeles y teclado UHID validados; soak de 1 h pendiente (intento de ~17 min cortado por HyperOS) |
 | M4 | Espejo universal en un móvil sin Shizuku | 🟡 Código; validación pendiente |
 | M5 | Display físico validado por la comunidad | 🟡 Código; hardware pendiente |
-| M6 | Primera release pública instalable | 🟡 `v0.1.0-alpha02` publicada; marca, firma y F-Droid pendientes |
+| M6 | Primera release pública instalable | 🟡 `v0.1.0-alpha04` publicada (y `alpha03` intermedia); marca, firma y F-Droid pendientes |
 
 ---
 
@@ -852,6 +957,7 @@ Comandos del helper (`DexHelperMain`):
 | 2026-12-15 | Cierre de código de M3: emparejamiento con QR/copiar URL/PIN automático, portapapeles remoto (uid shell verificado en emulador API 37), `STREAM_STATS` con uptime/bitrate medido/reconexiones, estadísticas del receptor y `tools/soak-stream.ps1`. `:app:assembleDebug` y `test` en verde; soak de 1 h pendiente del Poco. |
 | 2026-12-16 | Validación física en Poco X8 Pro (HyperOS 4): instalación, permiso Shizuku, display 9, shell, cajón (146 apps), Ajustes, Calculadora, búsqueda, cierre de tarea, Inicio, restauración con el mismo PIN tras `install -r` y supervivencia al bloqueo. Fix de IP obsoleta (`1953a47`) validado con Wi-Fi off/on (`.142` → `.133`) y QR decodificado. Soak de 1 h de M3 en curso; smoke de portapapeles `set`/`get` OK; pegado `paste=true` falla en HyperOS y queda en diagnóstico. |
 | 2026-12-16 | Publicada `v0.1.0-alpha02` (APK de depuración, `versionCode` 2) con `1953a47`, fix del soak y documentación de la validación física; README actualizado. |
+| 2026-12-19 | Teclado UHID, pegado PC→móvil con `Ctrl+V` físico, atajos Ctrl, liberación de teclas, fix del slot WebSocket (heartbeat + relevo de inactivos) y soak adaptativo (`a305bdd`). Barrido de teclado en 114 apps de terceros (`docs/barrido-apps-terceros.md`). Publicadas `v0.1.0-alpha03` (intermedia) y `v0.1.0-alpha04` (APK de depuración). Intento de soak de 1 h cortado a ~17 min por presión de memoria de HyperOS; M3 sigue pendiente del soak. |
 
 > **Cómo mantenerlo:** al terminar cada subfase, mover las casillas
 > correspondientes, anotar el commit y actualizar la tabla de estado y el

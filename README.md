@@ -4,8 +4,8 @@
 
 | Campo | Valor |
 | --- | --- |
-| Estado | **0.1.0-alpha02** (APK de depuración); validación física de M1 en el Poco completada; soak de 1 h en curso y pegado del portapapeles en diagnóstico |
-| Release | [GitHub Releases · v0.1.0-alpha02](https://github.com/Hugo-053/Proyecto-Dex/releases/tag/v0.1.0-alpha02) |
+| Estado | **0.1.0-alpha04** (APK de depuración); teclado UHID y portapapeles PC→móvil validados en el Poco; barrido de 114 apps de terceros; soak de 1 h pendiente (intento de ~17 min cortado por HyperOS) |
+| Release | [GitHub Releases · v0.1.0-alpha04](https://github.com/Hugo-053/Proyecto-Dex/releases/tag/v0.1.0-alpha04) (intermedia: [v0.1.0-alpha03](https://github.com/Hugo-053/Proyecto-Dex/releases/tag/v0.1.0-alpha03)) |
 | Dispositivo de referencia | Poco X8 Pro (8/256), HyperOS 4 / Android 17 (API 37) |
 | Equipo de desarrollo | 2 portátiles (desarrollo + receptor), red 5 GHz / Ethernet |
 | Licencia | Apache-2.0 |
@@ -38,17 +38,23 @@
       apps, cierre de tareas, URL/QR, restauración y IP dinámica (`1953a47`).
 - [x] Segunda alpha pública: `v0.1.0-alpha02` con el fix de IP dinámica en la
       APK y el script de soak corregido.
-- [ ] Soak de 1 hora de M3 (en curso), pegado PC→móvil en HyperOS y freeform
-      tras reinicio.
+- [x] Tercera alpha pública (intermedia): `v0.1.0-alpha03` con el teclado UHID,
+      el pegado PC→móvil con `Ctrl+V` físico y el barrido de apps de terceros.
+- [x] Cuarta alpha pública: `v0.1.0-alpha04` con el relevo de conexiones
+      WebSocket inactivas y el soak adaptativo.
+- [ ] Soak de 1 hora de M3 (el intento del 2026-12-19 se cortó a los ~17 min
+      porque HyperOS mató la app por memoria) y freeform tras reinicio.
 
 ## Descarga
 
-La última alpha está en **[GitHub Releases · v0.1.0-alpha02](https://github.com/Hugo-053/Proyecto-Dex/releases/tag/v0.1.0-alpha02)**.
+La última alpha está en **[GitHub Releases · v0.1.0-alpha04](https://github.com/Hugo-053/Proyecto-Dex/releases/tag/v0.1.0-alpha04)**.
 
-- `Android-Dex-0.1.0-alpha02-debug.apk` — APK de **depuración** firmada con la clave de debug. Sirve para probar; no es una build de producción.
-- SHA-256: `DDED6FE51AA3D0EDB96D675FBA31D50F9E1AC966066B8D784D831BA3B020A3FE`.
-- Incluye el refresco dinámico de la URL/QR al cambiar la IP por DHCP (`1953a47`) y el `versionCode` 2.
-- La release anterior `v0.1.0-alpha01` sigue disponible; su APK no incluye el fix de IP.
+- `Android-Dex-0.1.0-alpha04-debug.apk` — APK de **depuración** firmada con la clave de debug. Sirve para probar; no es una build de producción.
+- Tamaño: 37.655.636 bytes; `versionCode` 4.
+- SHA-256: `F1426ED8B47E5E590D93A627C91B5150875FA308ED6B100261164F5133E77753`.
+- Incluye teclado virtual UHID, pegado PC→móvil con `Ctrl+V` físico, atajos con `Ctrl`, fix del slot del receptor WebSocket y soak adaptativo.
+- Release intermedia: `v0.1.0-alpha03` (`Android-Dex-0.1.0-alpha03-debug.apk`, 37.645.195 bytes, SHA-256 `1F4DECD3CFEE694B047D34C791BA5AA648C5492799EF14E6C6D6B68778D15812`) con el teclado UHID y el barrido de apps; sin el fix de slot ni el soak adaptativo.
+- `v0.1.0-alpha02` y `v0.1.0-alpha01` siguen disponibles como histórico.
 - Shizuku **no** se incluye en el release: instálalo desde su [fuente oficial](https://github.com/RikkaApps/Shizuku/releases).
 
 ## Requisitos
@@ -99,7 +105,7 @@ adb shell ps -A | grep shizuku_server
 
 ### 1. Arrancar el escritorio remoto
 
-1. Instala `Android-Dex-0.1.0-alpha02-debug.apk` en el móvil.
+1. Instala `Android-Dex-0.1.0-alpha04-debug.apk` en el móvil.
 2. Abre **Android-Dex** y pulsa **Conceder permiso** en la tarjeta **Shizuku**; acepta el diálogo. La tarjeta debe quedar en **Listo**.
 3. En **Escritorio remoto** elige la resolución (1920×1080 por defecto) y el puerto (8765). Pulsa **Iniciar escritorio**.
 4. Espera a que la tarjeta pase a **Activo**. Muestra la URL de emparejamiento, el PIN, el display virtual y el estado del receptor.
@@ -117,7 +123,8 @@ adb shell ps -A | grep shizuku_server
 - **Cajón:** `Alt+A` o el botón **Apps**; escribe para filtrar y pulsa una app para abrirla.
 - **Inicio:** botón **Inicio** o `Alt+Inicio` para volver al shell.
 - **Tareas:** el chip de la barra devuelve a la tarea; la **×** la cierra (`am stack remove`).
-- **Portapapeles:** `Ctrl+C` o **Copiar del móvil** trae lo copiado en Android; `Ctrl+V` o **Pegar en el móvil** envía el texto del PC y lo pega en Android.
+- **Portapapeles:** `Ctrl+C` o **Copiar del móvil** trae lo copiado en Android; `Ctrl+V` o **Pegar en el móvil** envía el texto del PC y lo pega en Android (pegar usa el teclado UHID, Android 15+). El resto de combinaciones con `Ctrl` (`Ctrl+A`, `Ctrl+Z`, `Ctrl+X`, flechas...) se reenvían a Android; `Ctrl+C` y `Ctrl+V` quedan para el puente de portapapeles.
+- **Teclado:** en Android 15+ el helper crea un teclado HID virtual (UHID) asociado al display virtual; en Android 10–14 se usa la inyección `KeyEvent` como respaldo. Al perder el foco o cerrar la pestaña se sueltan las teclas pulsadas para no dejar modificadores atascados.
 - **Detener:** **Detener** en la app o en la notificación de la sesión.
 
 La sesión está pensada para sobrevivir a cambiar de pestaña, poner la app en segundo plano o recrear la Activity. HyperOS puede matarla si restringe la batería; revisa el autostart y las optimizaciones.
@@ -135,10 +142,11 @@ La sesión está pensada para sobrevivir a cambiar de pestaña, poner la app en 
 | --- | --- |
 | El navegador no carga la URL | Usa la IP de **Wi-Fi** del móvil, no la de datos móviles; comprueba que ambos están en la misma red y que no hay aislamiento de clientes. Prueba `https://<ip>:8765/health` (debe responder `ok`). |
 | La URL o el QR no coinciden con la IP actual | Si cambió la IP por DHCP, la app refresca la URL y el QR al pulsar **Actualizar** y cada 5 s mientras la sesión está activa. Si aun así falla, comprueba que el móvil sigue en la misma Wi-Fi y abre la URL nueva. |
-| El portapapeles no pega en el móvil | En HyperOS, **Pegar en el móvil** / `Ctrl+V` puede mostrar «Pegado en el móvil» sin insertar el texto y dejar el portapapeles vacío; el ida y vuelta `set`/`get` y **Copiar del móvil** sí funcionan. Pendiente de corregir. |
+| El portapapeles no pega en el móvil | En Android 15+ comprueba que el helper haya creado el teclado UHID (`/dev/uhid`) y que el campo tenga el foco; en Android 10–14 se usa la inyección `KeyEvent` de respaldo. Si **Copiar del móvil** devuelve vacío, espera a que la app haya copiado o vuelve a pulsar. |
 | Aviso de certificado | Es esperado: certificado autofirmado. Avanzado → Continuar. |
 | `401` / diálogo de PIN | PIN incorrecto o sesión reiniciada; copia la URL actual desde la app. |
-| `409` | Ya hay otro receptor; cierra la otra pestaña. |
+| `409` | Hay otro receptor vivo; cierra la otra pestaña. Una conexión inactiva más allá del timeout de lectura se releva sola. |
+| El teclado no escribe en una app concreta | En Android 15+ el teclado es un HID virtual; si la app usa vistas propias (Compose/Flutter/WebView) puede no reflejar el texto en `uiautomator`, pero suele recibirlo. Revisa [`docs/barrido-apps-terceros.md`](docs/barrido-apps-terceros.md). |
 | Shizuku «No está en marcha» | Vuelve a arrancarlo por ADB y pulsa **Actualizar** en Android-Dex. |
 | Shizuku «Falta conceder permiso» | Pulsa **Conceder permiso** y acepta; si no aparece el diálogo, abre Shizuku una vez. |
 | La entrada remota no responde en HyperOS/MIUI | Revisa **Depuración USB (Ajustes de seguridad)** en Opciones de desarrollador; algunas ROM limitan la inyección sin ese ajuste. |
@@ -448,7 +456,7 @@ El proyecto no se cancela si falla 2, 3, 4 o 5: cambia el alcance del MVP. El ú
 | **M3 — Streaming** | WebSocket/WebCodecs validado, pairing PIN + QR, reconexión, RTT, estadísticas, portapapeles y calidad adaptativa | Sesión de 1 hora estable en LAN |
 | **M4 — Espejo** | MediaProjection, consentimiento nativo, FGS y receptor compartido | Funciona en un móvil sin Shizuku para visualizar |
 | **M5 — Cableado** | Detección de display físico y lanzamiento del shell en pantalla externa | Un dispositivo externo validado por la comunidad |
-| **M6 — Release** | CI, onboarding, matriz, plantillas y revisión de licencias | `v0.1.0-alpha02` publicada (APK debug); marca, firma y F-Droid pendientes |
+| **M6 — Release** | CI, onboarding, matriz, plantillas y revisión de licencias | `v0.1.0-alpha04` publicada (APK debug; `alpha03` intermedia); marca, firma y F-Droid pendientes |
 
 ---
 
@@ -482,18 +490,22 @@ El proyecto no se cancela si falla 2, 3, 4 o 5: cambia el alcance del MVP. El ú
 
 ## 10. Próximos pasos
 
-1. Cerrar el soak de 1 hora de M3 (`tools/soak-stream.ps1 -ClipboardSmoke
-   -Serial ...`) y revisar el log: fps, bitrate, RTT, memoria y reconexiones.
-2. Diagnosticar y corregir el pegado del portapapeles (`paste=true`) en
-   HyperOS; después repetir la prueba manual en Chrome y Edge.
+1. Completar el soak de 1 hora de M3 (`tools/soak-stream.ps1 -ClipboardSmoke
+   -Serial ...`) con el móvil despejado y permisos de batería/autostart, y
+   revisar el log: fps, bitrate, RTT, memoria y reconexiones. El intento del
+   2026-12-19 se cortó a los ~17 min porque HyperOS mató la app por memoria.
+2. Revisar por qué el smoke de portapapeles del soak falló al arrancar aunque
+   el pegado PC→móvil y la copia móvil→PC pasaron en la prueba manual; repetir
+   la prueba en Chrome y Edge.
 3. Matar el helper con la sesión activa y comprobar que el watchdog lo relanza
    con el mismo PIN/display y que el receptor reconecta sin pedir PIN.
 4. Reiniciar el Poco con los flags de freeform ya escritos, volver a arrancar
    Shizuku y validar M2 (ventanas, mover, redimensionar, cerrar).
-5. Completar la matriz de apps, medir consumo con la pantalla apagada y cubrir
-   M4 (MediaProjection sin Shizuku) y M5 (display físico) en hardware real.
-6. Decidir si se publica una nueva alpha con los fixes posteriores a
-   `v0.1.0-alpha02` y planificar firma de producción y marca pública.
+5. Completar la matriz de apps (reintentos de las 17 apps pendientes del barrido)
+   y medir consumo con la pantalla apagada; cubrir M4 (MediaProjection sin
+   Shizuku) y M5 (display físico) en hardware real.
+6. Planificar firma de producción y marca pública para salir del APK de
+   depuración.
 
 ---
 
